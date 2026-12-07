@@ -132,7 +132,7 @@ flowchart LR
 
 ## Support this project
 
-Wayback-Archive is free and open source. [Support this project](support.md) lists the ways to help: direct sponsorship, CashPilot, and hosting and storage offers, with their affiliate disclosure.
+Wayback-Archive is free and open source. [Support this project](support.md) lists the ways to help: direct sponsorship, CashPilot, and hosting and storage offers.
 
 ## License
 
