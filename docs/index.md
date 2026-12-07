@@ -130,9 +130,9 @@ flowchart LR
 - [Releases](https://github.com/GeiserX/Wayback-Archive/releases) list what changed in each version.
 - To send a fix, read [Development](development.md).
 
-## Support this project
+## Useful tools & discounts
 
-Wayback-Archive is free and open source. [Support this project](support.md) lists the ways to help: direct sponsorship, CashPilot, and hosting and storage offers.
+Looking for encrypted off-site storage for the sites you rescue, or a server for long crawls? See [Tools & Discounts](tools.md).
 
 ## License
 

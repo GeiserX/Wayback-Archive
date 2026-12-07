@@ -63,23 +63,23 @@ The full documentation is at https://geiserx.github.io/Wayback-Archive/.
 - [Troubleshooting](https://geiserx.github.io/Wayback-Archive/troubleshooting/): fonts, missing icons, libraries that do not load
 - [Development](https://geiserx.github.io/Wayback-Archive/development/): tests and contributing
 - [Related projects](https://geiserx.github.io/Wayback-Archive/related/): the other Wayback tools
-- [Support this project](https://geiserx.github.io/Wayback-Archive/support/): sponsorship, CashPilot and hosting offers
+- [Tools & Discounts](https://geiserx.github.io/Wayback-Archive/tools/): encrypted off-site storage, hosting for long crawls
 
 ## Related projects
 
 [Wayback-Diff](https://github.com/GeiserX/Wayback-Diff), [Way-CMS](https://github.com/GeiserX/Way-CMS), [web-mirror](https://github.com/GeiserX/web-mirror), [media-download](https://github.com/GeiserX/media-download), [n8n-nodes-way-cms](https://github.com/GeiserX/n8n-nodes-way-cms) (archived).
 
-## Support this project
+## Useful tools & discounts
 
-Some links below are referral links — using them supports this project at no extra cost to you.
+If you are keeping the sites you rescue or running long crawls, these tools and discounts pair well with Wayback-Archive:
 
-- Up to 20% off your first 12+ month plan with the code `ZETQINFOOMAB` on a [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB), a Linux server that runs long crawls or the Docker image.
-- $20 credit when you upgrade to a paid plan on [Railway](https://railway.com?referralCode=QfZlHJ), which runs containers from Git or Docker.
-- Up to 10 GB free on [pCloud](https://partner.pcloud.com/r/159820), cloud storage for an off-site copy of the sites you rescue.
+- **[pCloud](https://partner.pcloud.com/r/159820)** — off-site encrypted cloud storage for a backup of your archived sites; up to 10 GB free to start.
+- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a Linux server for long crawls or the Docker image; **up to 20% off** your first 12+ month plan (code `ZETQINFOOMAB`).
+- **[Railway](https://railway.com?referralCode=QfZlHJ)** — run the container as a managed service; **$20 credit** when you upgrade to a paid plan.
+- **[CashPilot](https://github.com/GeiserX/CashPilot)** — another project by the same author: a self-hosted dashboard that puts idle homelab hardware to work.
+- More tools and discounts across GeiserX projects: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**, and the [Tools & Discounts page](https://geiserx.github.io/Wayback-Archive/tools/) has the details.
 
-Every offer and every other way to help is on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/). [CashPilot](https://github.com/GeiserX/CashPilot) is a self-hosted dashboard that earns passive income on machines you already have. What it earns depends on your country, ISP and hardware. Its sign-up links are referral links that also support these projects.
-
-A star on GitHub helps other people find the project. You can also back the work on [GitHub Sponsors](https://github.com/sponsors/geiserx) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+<sub>Some links above may be affiliate links — if you use them, the author may earn a small commission at no extra cost to you, which helps keep Wayback-Archive maintained. Direct support: [GitHub Sponsors](https://github.com/sponsors/geiserx) · [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).</sub>
 
 ## License
 
