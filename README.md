@@ -63,10 +63,23 @@ The full documentation is at https://geiserx.github.io/Wayback-Archive/.
 - [Troubleshooting](https://geiserx.github.io/Wayback-Archive/troubleshooting/): fonts, missing icons, libraries that do not load
 - [Development](https://geiserx.github.io/Wayback-Archive/development/): tests and contributing
 - [Related projects](https://geiserx.github.io/Wayback-Archive/related/): the other Wayback tools
+- [Support this project](https://geiserx.github.io/Wayback-Archive/support/): sponsorship, CashPilot and hosting offers
 
 ## Related projects
 
 [Wayback-Diff](https://github.com/GeiserX/Wayback-Diff), [Way-CMS](https://github.com/GeiserX/Way-CMS), [web-mirror](https://github.com/GeiserX/web-mirror), [media-download](https://github.com/GeiserX/media-download), [n8n-nodes-way-cms](https://github.com/GeiserX/n8n-nodes-way-cms) (archived).
+
+## Support this project
+
+**Disclosure.** The hosting and storage links below are affiliate links: if you sign up through them, the maintainer earns a commission at no extra cost to you.
+
+- 20% off your first plan with the code `ZETQINFOOMAB` on a [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB), a Linux server that runs long crawls or the Docker image.
+- $20 of starter credit on [Railway](https://railway.com?referralCode=QfZlHJ), which runs containers from Git or Docker.
+- 10 GB free on [pCloud](https://partner.pcloud.com/r/159820), encrypted cloud storage for an off-site copy of the sites you rescue.
+
+Every offer and every other way to help is on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/). [CashPilot](https://github.com/GeiserX/CashPilot) is a self-hosted dashboard that earns passive income on machines you already have. What it earns depends on your country, ISP and hardware. Its sign-up links are referral links that also support these projects.
+
+A star on GitHub helps other people find the project. You can also back the work on [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
 
 ## License
 

@@ -130,6 +130,10 @@ flowchart LR
 - [Releases](https://github.com/GeiserX/Wayback-Archive/releases) list what changed in each version.
 - To send a fix, read [Development](development.md).
 
+## Support this project
+
+Wayback-Archive is free and open source. [Support this project](support.md) lists the ways to help: direct sponsorship, CashPilot, and hosting and storage offers, with their affiliate disclosure.
+
 ## License
 
 Wayback-Archive is released under the [GPL-3.0-or-later](https://github.com/GeiserX/Wayback-Archive/blob/main/LICENSE) license.
