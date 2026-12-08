@@ -130,6 +130,10 @@ flowchart LR
 - [Releases](https://github.com/GeiserX/Wayback-Archive/releases) list what changed in each version.
 - To send a fix, read [Development](development.md).
 
+## Useful tools & discounts
+
+Looking for encrypted off-site storage for the sites you rescue, or a server for long crawls? See [Tools & Discounts](tools.md).
+
 ## License
 
 Wayback-Archive is released under the [GPL-3.0-or-later](https://github.com/GeiserX/Wayback-Archive/blob/main/LICENSE) license.

@@ -63,10 +63,24 @@ The full documentation is at https://geiserx.github.io/Wayback-Archive/.
 - [Troubleshooting](https://geiserx.github.io/Wayback-Archive/troubleshooting/): fonts, missing icons, libraries that do not load
 - [Development](https://geiserx.github.io/Wayback-Archive/development/): tests and contributing
 - [Related projects](https://geiserx.github.io/Wayback-Archive/related/): the other Wayback tools
+- [Tools & Discounts](https://geiserx.github.io/Wayback-Archive/tools/): encrypted off-site storage, hosting for long crawls
 
 ## Related projects
 
 [Wayback-Diff](https://github.com/GeiserX/Wayback-Diff), [Way-CMS](https://github.com/GeiserX/Way-CMS), [web-mirror](https://github.com/GeiserX/web-mirror), [media-download](https://github.com/GeiserX/media-download), [n8n-nodes-way-cms](https://github.com/GeiserX/n8n-nodes-way-cms) (archived).
+
+## Useful tools & discounts
+
+If you are keeping the sites you rescue or running long crawls, these tools and discounts pair well with Wayback-Archive:
+
+- **[pCloud](https://partner.pcloud.com/r/159820)** — off-site encrypted cloud storage for a backup of your archived sites; up to 10 GB free to start.
+- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a Linux server for long crawls or the Docker image; **up to 20% off** your first 12+ month plan (code `ZETQINFOOMAB`).
+- **[Railway](https://railway.com?referralCode=QfZlHJ)** — run the container as a managed service; **$20 credit** when you upgrade to a paid plan.
+- **[Unraid](https://unraid.net/pricing?via=b4de8c)** — NAS and Docker/VM OS to run long crawls with the Docker image and keep the rescued sites on your own homelab server.
+- **[CashPilot](https://github.com/GeiserX/CashPilot)** — another project by the same author: a self-hosted dashboard that puts idle homelab hardware to work.
+- More tools and discounts across GeiserX projects: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**, and the [Tools & Discounts page](https://geiserx.github.io/Wayback-Archive/tools/) has the details.
+
+<sub>Some links above may be affiliate links — if you use them, the author may earn a small commission at no extra cost to you, which helps keep Wayback-Archive maintained. Direct support: [GitHub Sponsors](https://github.com/sponsors/geiserx) · [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).</sub>
 
 ## License
 
