@@ -76,6 +76,7 @@ If you are keeping the sites you rescue or running long crawls, these tools and 
 - **[pCloud](https://partner.pcloud.com/r/159820)** — off-site encrypted cloud storage for a backup of your archived sites; up to 10 GB free to start.
 - **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a Linux server for long crawls or the Docker image; **up to 20% off** your first 12+ month plan (code `ZETQINFOOMAB`).
 - **[Railway](https://railway.com?referralCode=QfZlHJ)** — run the container as a managed service; **$20 credit** when you upgrade to a paid plan.
+- **[Unraid](https://unraid.net/pricing?via=b4de8c)** — NAS and Docker/VM OS to run long crawls with the Docker image and keep the rescued sites on your own homelab server.
 - **[CashPilot](https://github.com/GeiserX/CashPilot)** — another project by the same author: a self-hosted dashboard that puts idle homelab hardware to work.
 - More tools and discounts across GeiserX projects: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**, and the [Tools & Discounts page](https://geiserx.github.io/Wayback-Archive/tools/) has the details.
 

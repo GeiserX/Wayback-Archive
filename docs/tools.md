@@ -9,6 +9,7 @@ Tools and discounts that pair well with Wayback-Archive, from an encrypted off-s
 | [pCloud](https://partner.pcloud.com/r/159820) | Off-site encrypted cloud storage for a backup of the sites you rescue, with lifetime or yearly plans | Up to 10 GB free to start |
 | [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | A Linux server for long crawls, with pipx or [the Docker image](getting-started.md#with-docker) | **Up to 20% off** your first 12+ month plan (code `ZETQINFOOMAB`) |
 | [Railway](https://railway.com?referralCode=QfZlHJ) | Run the container as a managed service, from Git or Docker, with no server to look after | **$20 credit** when you upgrade to a paid plan |
+| [Unraid](https://unraid.net/pricing?via=b4de8c) | NAS and Docker/VM OS to run long crawls with [the Docker image](getting-started.md#with-docker) and keep the rescued sites on your own homelab server | — |
 
 ## Companion projects
 
