@@ -1,3 +1,8 @@
+---
+title: "Set up local development, tests, docs, and releases"
+description: "Set up a dev environment and run ruff, mypy, offline pytest with 85% coverage, strict Zensical docs builds, Docker image builds, and package releases."
+---
+
 # Development
 
 ## Set up

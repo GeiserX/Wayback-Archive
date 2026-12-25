@@ -1,3 +1,8 @@
+---
+title: "Install and download your first Wayback Machine site"
+description: "Install with pipx, pip, Docker, or from source on Python 3.10+, run a 50-file test download from archive.org, and open the saved site locally."
+---
+
 # Getting started
 
 ## Prerequisites

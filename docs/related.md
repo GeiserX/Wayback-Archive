@@ -1,3 +1,8 @@
+---
+title: "Related web archiving, diff, and mirroring tools"
+description: "Companion open-source tools for web archiving and offline sites: Wayback-Diff, Way-CMS, web-mirror, media-download, and the archived n8n-nodes-way-cms."
+---
+
 # Related projects
 
 | Project | Description |

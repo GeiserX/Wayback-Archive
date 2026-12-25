@@ -1,4 +1,6 @@
 ---
+title: "Wayback Machine downloader: save archived sites offline"
+description: "Command-line tool to download archived websites from archive.org into a local folder, rewriting links for offline browsing without the Wayback toolbar."
 hide:
   - navigation
 ---

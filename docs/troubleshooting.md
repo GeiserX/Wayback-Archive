@@ -1,3 +1,8 @@
+---
+title: "Fix install errors, missing fonts, broken links, and jQuery"
+description: "Solve pip externally-managed-environment and Python 3.9 errors, missing fonts or jQuery, broken contact links, and spacing issues from HTML minification."
+---
+
 # Troubleshooting
 
 ## pip refuses to install (externally-managed-environment)

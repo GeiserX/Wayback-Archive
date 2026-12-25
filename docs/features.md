@@ -1,3 +1,8 @@
+---
+title: "Features and comparison with wget and httrack"
+description: "Compare Wayback Machine link rewriting, toolbar cleanup, 404 timestamp fallback, Google Fonts localization, and tracker removal against wget and httrack."
+---
+
 # Features
 
 ## Core
