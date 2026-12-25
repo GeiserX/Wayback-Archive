@@ -1,6 +1,6 @@
 ---
 title: "How Wayback Machine crawling, fallbacks, and paths work"
-description: "See how the crawler discovers assets, retries 404s across timestamps and CDX, limits live requests to three CDNs, and maps archived URLs to local files."
+description: "See how the crawler discovers assets, tries other timestamps after a 404, replaces bad captures, fetches live only from listed CDNs, and maps URLs to files."
 ---
 
 # How it works
