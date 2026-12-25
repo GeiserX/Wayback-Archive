@@ -1,3 +1,8 @@
+---
+title: "CLI flags, environment variables, and .env options"
+description: "Reference for every CLI flag, environment variable, and .env setting: output directory, minification, tracker removal, link rules, and request delay."
+---
+
 # Configuration
 
 Every option can be given three ways: as a command-line flag, as an environment variable, or in a `.env` file in the directory you run the command from. When one option is set in more than one place, the flag wins over the environment variable, the environment variable wins over `.env`, and `.env` wins over the default. Only the `.env` of the current directory is read, never one in a parent directory.

@@ -1,3 +1,8 @@
+---
+title: "Storage, VPS hosting, and discounts for web archiving"
+description: "Recommended cloud storage, VPS, managed hosting, and homelab options for running long crawls and backing up archived websites, plus ways to support it."
+---
+
 # Useful tools & discounts
 
 Tools and discounts that pair well with Wayback-Archive, from an encrypted off-site copy of the sites you rescue to a server for long crawls.

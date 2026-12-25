@@ -1,3 +1,8 @@
+---
+title: "Use the CLI and Python API, resume runs, and handle retries"
+description: "Run downloads from macOS, Linux, PowerShell, CMD, or Python, preview saved sites locally, resume interrupted crawls, and check exit codes and retries."
+---
+
 # Usage
 
 Pass the Wayback Machine URL as the first argument and options as flags. The same command works in every shell:

@@ -1,3 +1,8 @@
+---
+title: "How Wayback Machine crawling, fallbacks, and paths work"
+description: "See how the crawler discovers assets, tries other timestamps after a 404, replaces bad captures, fetches live only from listed CDNs, and maps URLs to files."
+---
+
 # How it works
 
 1. **Initial download** -- Fetches the main page from the Wayback Machine. If that capture redirects to another host (a site that moved domains), the tool warns and archives the host that was actually captured
