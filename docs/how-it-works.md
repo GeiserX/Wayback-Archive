@@ -68,6 +68,7 @@ Wayback-Archive/
 | Package | Purpose |
 |---|---|
 | [requests](https://pypi.org/project/requests/) | HTTP client |
+| [urllib3](https://pypi.org/project/urllib3/) | HTTP retry policy and error handling |
 | [beautifulsoup4](https://pypi.org/project/beautifulsoup4/) | HTML parsing |
 | [lxml](https://pypi.org/project/lxml/) | Fast HTML/XML parser |
 | [minify-html](https://pypi.org/project/minify-html/) | HTML minification |
