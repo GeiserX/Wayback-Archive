@@ -9,10 +9,12 @@ description: "Set up a dev environment and run ruff, mypy, offline pytest with 8
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r config/requirements-dev.txt
 pip install -e .
 ```
+
+On Windows, the second line is `.venv\Scripts\activate`.
 
 ## Lint and test
 
@@ -47,16 +49,18 @@ The `Docs` workflow runs the same two steps on every pull request and deploys `m
 
 ```bash
 docker build -t wayback-archive .
-docker run --rm -e WAYBACK_URL=... -v "$PWD/output:/output" wayback-archive
+mkdir -p output
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/output:/output" \
+  wayback-archive example.com --max-files 50
 ```
 
 CI builds the image on every pull request and checks that it runs the CLI.
 
 ## Releases
 
-Set `__version__` in `wayback_archive/__init__.py`, move the `[Unreleased]` entries of `CHANGELOG.md` under the new version, merge, tag `vX.Y.Z` and publish a GitHub release for the tag. The release workflow then:
+Follow "Cutting a release" in `CONTRIBUTING.md`: set the version, update the files that name it, merge, tag `vX.Y.Z` and publish a GitHub release for the tag. The release workflow then:
 
-1. checks that the tag matches `__version__`, builds the wheel and sdist, and installs the sdist in a clean environment;
+1. checks that the tag matches `__version__`, runs the tests, builds the wheel and sdist, installs each in a clean environment, and builds the Docker image without publishing it;
 2. publishes them to PyPI and attaches them to the GitHub release;
 3. pushes `drumsergio/wayback-archive:X.Y.Z` and `:X.Y` to Docker Hub, for amd64 and arm64.
 

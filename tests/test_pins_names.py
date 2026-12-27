@@ -10,11 +10,12 @@ from tests.fake_wayback import ORIGIN, Crawl, local_path, page
     [
         ("/page?id=1", "page__q931a65dcd1.html"),
         ("/style.css?abc123", "style__q968a96e759.css"),
-        ("/p?r=1", "p.html"),
+        ("/p?r=1", "p__qdc90590979.html"),
+        ("/s.css?r=1", "s.css"),
         ("https://fonts.googleapis.com/css?family=Roboto", "fonts.googleapis.com/css-7b4f6597.css"),
         ("/file.PHP", "file.PHP.html"),
         ("/a%01b", "a_b.html"),
-        ("/.htaccess", "_htaccess.html"),
+        ("/.htaccess", "_.htaccess.html"),
         ("https://fonts.googleapis.com/css2?family=Roboto", "fonts.googleapis.com/css-7b4f6597.css"),
     ],
 )
@@ -33,10 +34,10 @@ def test_long_name_hash(out):
 def test_file_directory_collision(out):
     r = Crawl(
         {
-            ORIGIN + "/": page('<a href="/a.b">x</a><a href="/a.b/c">x</a>'),
-            ORIGIN + "/a.b": b"1",
-            ORIGIN + "/a.b/c": page(""),
+            ORIGIN + "/": page('<a href="/a.zip">x</a><a href="/a.zip/c">x</a>'),
+            ORIGIN + "/a.zip": b"1",
+            ORIGIN + "/a.zip/c": page(""),
         },
         out,
     )
-    assert f"         ⛔ Cannot store {ORIGIN}/a.b/c: " in r.out
+    assert f"         ⛔ Cannot store {ORIGIN}/a.zip/c: " in r.out

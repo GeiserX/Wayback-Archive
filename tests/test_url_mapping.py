@@ -59,9 +59,8 @@ class TestQueryStrings:
         assert _name(dl, f"{SITE}/page?id=1&_=111") == _name(dl, f"{SITE}/page?id=1&_=222")
 
     def test_link_names_the_stored_file(self, dl):
-        dl._current_page_url = f"{SITE}/"
         stored = _name(dl, f"{SITE}/page?id=1")
-        assert dl._get_relative_link_path(f"{SITE}/page?id=1", "page") == f"{stored}?id=1"
+        assert dl._get_relative_link_path(f"{SITE}/page?id=1", "page", f"{SITE}/") == f"{stored}?id=1"
 
     def test_crawl_stores_both_pages_and_links_each(self, tmp_path):
         index = f'<html><body><a href="{SITE}/page?id=1">one</a><a href="{SITE}/page?id=2">two</a></body></html>'
@@ -155,9 +154,8 @@ class TestPortableNames:
         assert _name(dl, SITE + path) == expected
 
     def test_question_mark_in_a_name_is_stored_and_linked_as_underscore(self, dl):
-        dl._current_page_url = f"{SITE}/"
         assert _name(dl, f"{SITE}/a%3Fb.png") == "a_b.png"
-        assert dl._get_relative_link_path(f"{SITE}/a%3Fb.png", "asset") == "a_b.png"
+        assert dl._get_relative_link_path(f"{SITE}/a%3Fb.png", "asset", f"{SITE}/") == "a_b.png"
 
     def test_sanitising_twice_changes_nothing(self, dl):
         for path in ("/CON", "/a%3Ab.png", f"/{'z' * 300}", f"/{'z' * 300}?id=1"):
@@ -220,7 +218,9 @@ class TestWaybackReferences:
         ],
     )
     def test_archive_urls_are_not_wrapped_again(self, dl, url):
-        assert dl._convert_to_wayback_url(url) == url
+        assert dl._convert_to_wayback_url_with_timestamp(url) == url
 
     def test_other_archive_org_pages_are_wrapped(self, dl):
-        assert dl._convert_to_wayback_url("https://archive.org/details/x").startswith("https://web.archive.org/web/")
+        assert dl._convert_to_wayback_url_with_timestamp("https://archive.org/details/x").startswith(
+            "https://web.archive.org/web/"
+        )

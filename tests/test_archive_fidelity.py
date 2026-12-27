@@ -21,6 +21,7 @@ from urllib.parse import unquote
 
 import pytest
 
+from tests.fake_archive import saved
 from wayback_archive.config import Config
 from wayback_archive.downloader import WaybackDownloader
 
@@ -70,8 +71,7 @@ class TestDirectoryPagesGetTheirOwnIndex:
     @pytest.mark.parametrize("url", ["http://example.com/blog/", "http://example.com/a/b/"])
     def test_link_and_file_agree_for_directory_urls(self, url):
         """The link written into the HTML must name the file on disk."""
-        self.downloader._current_page_url = "http://example.com/"
-        link = self.downloader._get_relative_link_path(url, "page")
+        link = self.downloader._get_relative_link_path(url, "page", "http://example.com/")
         local_path = self.downloader._get_local_path(url)
         assert self.downloader._resolve_output_path(unquote(link)) == local_path
 
@@ -95,11 +95,7 @@ class TestWholeSiteSurvivesArchiving:
         with contextlib.redirect_stdout(io.StringIO()):
             downloader.download()
 
-        written = {
-            p.relative_to(output_dir).as_posix(): p.read_text("utf-8", "replace")
-            for p in output_dir.rglob("*")
-            if p.is_file()
-        }
+        written = {name: (output_dir / name).read_text("utf-8", "replace") for name in saved(output_dir)}
 
         assert set(written) == {"index.html", "blog/index.html", "about/index.html"}
         assert "ROOT" in written["index.html"]
@@ -113,7 +109,6 @@ class TestInlineStyleUrlsArePointedAtLocalFiles:
     def setup_method(self):
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
-        self.downloader._current_page_url = "http://example.com/"
 
     def test_plain_url_in_inline_style_is_rewritten(self):
         """A plain http:// url() was previously left untouched."""
@@ -160,7 +155,6 @@ class TestLinksArePercentEncoded:
     def setup_method(self):
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
-        self.downloader._current_page_url = "http://example.com/"
 
     @pytest.mark.parametrize(
         "url,filename,link",
@@ -175,21 +169,7 @@ class TestLinksArePercentEncoded:
     def test_reserved_characters_are_escaped(self, url, filename, link):
         """The file keeps its real name and the link escapes it."""
         assert self.downloader._get_local_path(url).name == filename
-        assert self.downloader._get_relative_link_path(url, "asset") == link
-
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "http://example.com/a%23b.png",
-            "http://example.com/img%20name.png",
-            "http://example.com/a%2fb.png",
-            "http://example.com/caf%C3%A9.png",
-            "http://example.com/plain.png",
-        ],
-    )
-    def test_both_rewriters_agree(self, url):
-        """HTML attributes and CSS url() must produce the same link."""
-        assert self.downloader._get_relative_link_path(url, "asset") == self.downloader._make_relative_path(url)
+        assert self.downloader._get_relative_link_path(url, "asset", "http://example.com/") == link
 
     @pytest.mark.parametrize(
         "url",
@@ -203,13 +183,13 @@ class TestLinksArePercentEncoded:
     )
     def test_link_decodes_back_to_the_written_file(self, url):
         """Decoding a link the way a browser does must find the real file."""
-        link = self.downloader._get_relative_link_path(url, "asset")
+        link = self.downloader._get_relative_link_path(url, "asset", "http://example.com/")
         resolved = self.downloader._resolve_output_path(unquote(link))
         assert resolved == self.downloader._get_local_path(url)
 
     def test_query_and_fragment_are_not_escaped(self):
         """Only the path is escaped; a real query string stays a query string."""
-        link = self.downloader._get_relative_link_path("http://example.com/page?q=1#sec", "page")
+        link = self.downloader._get_relative_link_path("http://example.com/page?q=1#sec", "page", "http://example.com/")
         assert link.endswith("?q=1#sec")
 
 
@@ -250,7 +230,6 @@ class TestCdnAndFontLinksNameRealFiles:
     def setup_method(self):
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
-        self.downloader._current_page_url = "http://example.com/"
 
     @pytest.mark.parametrize(
         "url",
@@ -266,7 +245,7 @@ class TestCdnAndFontLinksNameRealFiles:
     )
     def test_link_resolves_to_the_written_file(self, url):
         """Decoding the link must land on the file the downloader writes."""
-        link = self.downloader._get_relative_link_path(url, "asset")
+        link = self.downloader._get_relative_link_path(url, "asset", "http://example.com/")
         resolved = self.downloader._resolve_output_path(unquote(link.split("?")[0]))
         assert resolved == self.downloader._get_local_path(url)
 
@@ -330,13 +309,12 @@ class TestEveryLinkNamesItsFile:
         """
         mismatches = []
         for page in self.PAGES:
-            self.downloader._current_page_url = page
             page_dir = os.path.dirname(str(self.downloader._get_local_path(page)))
             for path in self.PATHS:
                 url = "http://example.com" + path
                 local = self.downloader._get_local_path(url)
                 for kind in ("page", "asset"):
-                    link = self.downloader._get_relative_link_path(url, kind)
+                    link = self.downloader._get_relative_link_path(url, kind, page)
                     resolved = os.path.normpath(os.path.join(page_dir, unquote(link)))
                     if resolved != str(local):
                         mismatches.append(
@@ -344,15 +322,6 @@ class TestEveryLinkNamesItsFile:
                         )
 
         assert not mismatches, "links that do not name their file:\n" + "\n".join(mismatches)
-
-    def test_both_builders_stay_in_step(self):
-        """The CSS builder and the HTML builder must not drift apart again."""
-        self.downloader._current_page_url = "http://example.com/a/b/"
-        for path in self.PATHS:
-            url = "http://example.com" + path
-            assert self.downloader._make_relative_path(url) == self.downloader._get_relative_link_path(url, "asset"), (
-                url
-            )
 
 
 class TestExtensionlessAssetsGetTheRightExtension:
@@ -666,8 +635,9 @@ class TestBareImportIsLocalised:
     def test_an_external_import_is_left_alone(self, tmp_path):
         """Only same-site imports become local paths."""
         downloader = _make_downloader(tmp_path / "output")
-        downloader._current_page_url = "http://example.com/a.css"
-        rewritten = downloader._rewrite_css_urls('@import "https://other.example/x.css";', "http://example.com/a.css")
+        rewritten = downloader._rewrite_css_urls(
+            '@import "https://other.example/x.css";', "http://example.com/a.css", "http://example.com/a.css"
+        )
         assert rewritten == '@import "https://other.example/x.css";'
 
 
@@ -685,7 +655,7 @@ class TestReplayPrefixFollowsTheReference:
             ("http://example.com/app.js", "js_"),
             ("http://example.com/pic.png", "im_"),
         ]:
-            assert prefix in self.downloader._convert_to_wayback_url(url)
+            assert prefix in self.downloader._convert_to_wayback_url_with_timestamp(url)
 
     def test_an_extensionless_resource_uses_its_reference(self):
         """Without this the fetch returns the replay page, not the file."""
@@ -698,7 +668,7 @@ class TestReplayPrefixFollowsTheReference:
         )
 
         # Nothing has referenced these yet, so there is nothing to go on.
-        assert "cs_" not in self.downloader._convert_to_wayback_url("http://example.com/css/main")
+        assert "cs_" not in self.downloader._convert_to_wayback_url_with_timestamp("http://example.com/css/main")
 
         self.downloader._process_html(html, "http://example.com/")
 
@@ -707,7 +677,7 @@ class TestReplayPrefixFollowsTheReference:
             ("http://example.com/js/bundle", "js_"),
             ("http://example.com/image/12345", "im_"),
         ]:
-            assert prefix in self.downloader._convert_to_wayback_url(url), url
+            assert prefix in self.downloader._convert_to_wayback_url_with_timestamp(url), url
 
     def test_a_referenced_stylesheet_is_not_fetched_as_a_page(self):
         """download_file asks for the iframe view of pages only."""

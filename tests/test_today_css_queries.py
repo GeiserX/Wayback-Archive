@@ -1,4 +1,4 @@
-"""Records today's behaviour, known gaps included. The fix for a gap changes its test."""
+"""A relative url() in CSS keeps its query, and points at the file named after it."""
 
 from tests.fake_wayback import ORIGIN, Crawl, page
 

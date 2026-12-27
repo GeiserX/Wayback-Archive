@@ -1,85 +1,90 @@
 ---
 title: "Use the CLI and Python API, resume runs, and handle retries"
-description: "Run downloads from macOS, Linux, PowerShell, CMD, or Python, preview saved sites locally, resume interrupted crawls, and check exit codes and retries."
+description: "Choose a capture date, save one page or folder, resume interrupted crawls, schedule runs, open or share the copy, use Python, and check exit codes."
 ---
 
 # Usage
 
-Pass the Wayback Machine URL as the first argument and options as flags. The same command works in every shell:
+```bash
+wayback-archive example.com -o my_website
+```
+
+This saves the newest good capture of the site in the folder `my_website`. Every option is in [Configuration](configuration.md) and in `wayback-archive --help`.
+
+## Choose a date
 
 ```bash
-wayback-archive "https://web.archive.org/web/20051231235226/http://www.python.org/" -o ./my_website --no-remove-clickable-contacts
+wayback-archive example.com --timestamp 201508 -o august_2015
 ```
 
-`--no-remove-clickable-contacts` keeps email and phone links. Every flag, its environment variable and its default are in [Configuration](configuration.md).
+This takes the capture closest to August 1, 2015 at midnight UTC. Each example here has a folder of its own, because a folder holds one copy. Give a year, and add month, day, hour, minute and second if you like, two digits each. What you leave out is read as the earliest value. If the site has no capture near that date, the result can be from another year, and the summary says so under `Captured`.
 
-Environment variables set the same options, which suits scripts and containers; a flag given on the command line wins over them.
-
-## macOS / Linux
+To see which dates exist, open `https://web.archive.org/web/*/example.com` in a browser. You can paste the address of a capture that you find there:
 
 ```bash
-export WAYBACK_URL="https://web.archive.org/web/20051231235226/http://www.python.org/"
-export OUTPUT_DIR="./my_website"
-export REMOVE_CLICKABLE_CONTACTS="false"  # Keep email/phone links
-
-wayback-archive
+wayback-archive "https://web.archive.org/web/20051231235226/http://www.python.org/" -o python_2005
 ```
 
-## Windows (PowerShell)
+Such an address has its date in it, so leave `--timestamp` out. A short date such as `/web/2005/` works too.
 
-```powershell
-$env:WAYBACK_URL = "https://web.archive.org/web/20051231235226/http://www.python.org/"
-$env:OUTPUT_DIR = ".\my_website"
-$env:REMOVE_CLICKABLE_CONTACTS = "false"
+## Limit the crawl
 
-wayback-archive
-```
-
-## Windows (CMD)
-
-```cmd
-set WAYBACK_URL=https://web.archive.org/web/20051231235226/http://www.python.org/
-set OUTPUT_DIR=.\my_website
-set REMOVE_CLICKABLE_CONTACTS=false
-
-wayback-archive
-```
-
-## From Python
-
-`wayback_archive.download()` runs the same download from a script:
-
-```python
-import wayback_archive
-
-wayback_archive.download(
-    "https://web.archive.org/web/20051231235226/http://www.python.org/",
-    output_dir="./my_website",
-    remove_clickable_contacts=False,
-    max_files=50,
-)
-```
-
-The keyword arguments are the flags' names with underscores (`optimize_html`, `minify_css`, `request_delay`, ...). An option left out comes from its environment variable, then its default. An invalid value raises `ValueError`, an unknown option `TypeError`, and a run that saves nothing or is stopped by the Wayback Machine raises `RuntimeError`.
-
-## Quick Test
-
-Download the first 50 files to check that everything works. On this snapshot the homepage, its stylesheet and its images are all within the first 50, so the copy opens styled:
+One page with its files:
 
 ```bash
-export WAYBACK_URL="https://web.archive.org/web/20051231235226/http://www.python.org/"
-export MAX_FILES=50
-wayback-archive
+wayback-archive example.com/news/story.html --single-page -o story
 ```
 
-## Preview the result
+Only the pages under `/news/`, without drafts and PDF files:
 
-The copy lands in the `OUTPUT_DIR` folder, `./my_website` in the examples above (`./output` when `OUTPUT_DIR` is unset). It opens straight from disk: `open my_website/index.html` on macOS, `xdg-open my_website/index.html` on Linux, `start my_website\index.html` on Windows. A browser that blocks scripts on `file://` pages can use a local server instead. Start it from the folder that holds `my_website`, not from inside the copy:
+```bash
+wayback-archive example.com/news/ --stay-in-path --exclude "/draft/" --exclude "[.]pdf$" -o news
+```
+
+End a folder address with `/`. `/news` without it is a page in the root folder. Shared files such as `/styles/main.css` are saved in both cases.
+
+`--exclude` takes a regular expression, and skips every address that matches it, files included. The run prints each address, so you can see which files a page does not need. Links to pages that it skips become text. For example, `--exclude "/images-v6/"` leaves out the icons of the page editor on a Squarespace site.
+
+A first try with 50 files:
+
+```bash
+wayback-archive example.com --max-files 50 -o trial
+```
+
+`--max-files` counts all files of the copy: failed ones and those of earlier runs too. Styles, scripts and pictures come before further pages, so a low limit can give you a single page with some or all of its files. Until you continue the run, links to files that wait lead to a "file not found" page of your browser.
+
+## Stop and resume
+
+Stop a run with Ctrl-C. Repeat the same command with `--no-fresh`, in place of `--fresh` if it has that, and with the same folder. It goes on where it stopped. The same works after a lost connection, after a refusal by the archive, and with a higher `--max-files` or without it. Without `--no-fresh`, a `--fresh` in the command or `FRESH=true` in the environment or `.env` downloads everything again. In the same way, a limit that `MAX_FILES` sets there ends when you raise or remove it, or with a higher `--max-files`.
+
+- You can change `--max-files`, `--request-delay` and `--quiet` between runs. The other options decide what the copy looks like. If one of them changes, the command stops and names it.
+- Files that you deleted from an unfinished copy are downloaded again, a missing start page before everything else. Without its start page a copy is never complete: the run saves what it can, and ends with status 1.
+- Files that are already saved stay as they are, also those that you edited. Only `--fresh` replaces them.
+- A finished copy is left alone: the same command says that it is complete and sends no request.
+- A folder with progress belongs to the copy. The next run can replace a file that you put there in the meantime, if the site has one with that name.
+- `--fresh` downloads everything again. Files that the new run does not reach stay, so a new folder gives a cleaner copy.
+- Use one folder for each site. The command stops if the folder holds another copy, or has files and no progress. It also stops if another run is using the folder. Windows and some network disks cannot tell it that: there, start only one run in a folder at a time.
+
+The progress is in `.wayback-archive-state.json` in the folder. It is saved every 25 files, less often in a large copy, and whenever a run stops. After a power loss, the files since the last save are downloaded again.
+
+## Open the copy
+
+Paste the path of the summary's `Open` line into the address bar of your browser. You can move or rename the folder. Some browsers block scripts in pages opened from disk. For those, start a small local server from outside the copy, then open `http://localhost:8000`:
 
 ```bash
 python3 -m http.server 8000 -d my_website
-# Open http://localhost:8000
 ```
+
+Other computers in your network can open the copy too, at `http://` followed by the name or address of this computer and `:8000`. On a server that has only Docker:
+
+```bash
+docker run --rm -p 8000:80 \
+  -v "$PWD/my_website:/usr/share/nginx/html:ro" nginx:1.28-alpine
+```
+
+Both servers run until you close the terminal. To keep the Docker one running, put `-d --restart unless-stopped` in place of `--rm`. For a second copy at the same time, use another port, such as `-p 8001:80`.
+
+Before you share or publish a finished copy, you can delete `.wayback-archive-state.json`. The tool needs it only to resume and to know what the folder is.
 
 ### Treat the copy as untrusted
 
@@ -89,40 +94,99 @@ The files in a copy are what the archived site served, and some of them can be p
 - Do not run build tools or package managers in the copy. They run what files such as `package.json` or `Makefile` tell them to.
 - To put a copy online, use a server that only sends files. Turn PHP, CGI and `.htaccess` off for that folder, or the server can run a file of the archived site.
 
-The tool renames files that start with a dot, and files called `HEAD`, for the same reason. See [How it works](how-it-works.md). Copies made with 1.6.0 or older still have them.
+The tool renames files that start with a dot, and files called `HEAD`, for the same reason. See [How it works](how-it-works.md#where-files-go). Copies made with 1.6.0 or older still have them.
 
-## Interrupting and resuming
+## Scheduled runs
 
-A run can be stopped at any time with Ctrl-C. Running the same command again, with the same `WAYBACK_URL` and `OUTPUT_DIR`, carries on where it stopped:
+A cron job does not know the folder where pipx puts the command, so give the full path. `command -v wayback-archive` prints it. This line runs every Sunday at 3:00 and keeps a log:
 
 ```text
-Resuming: 312 files done, 87 queued
+0 3 * * 0 $HOME/.local/bin/wayback-archive example.com --quiet -o $HOME/site >> $HOME/site.log 2>&1
 ```
 
-Files already saved are not fetched again. The file being downloaded at the moment of the interruption is fetched again first. There is no setting for this: the tool keeps its progress in `OUTPUT_DIR/.wayback-archive-state.json`, writing it every 25 files and whenever the run stops early, and deletes it when the crawl finishes. A run of a different `WAYBACK_URL` in the same folder ignores the file and starts from the first page, and says so. A process killed outright (power loss, `kill -9`) gets no chance to save, so the next run goes back to the last save, at most 25 files earlier, and fetches those again. To start over on purpose, delete the file or the folder.
+A repeat continues an unfinished copy and leaves a finished one alone. For a new copy each time, use a new folder. This line does that with Docker, in a folder named after the date. Run `mkdir -p ~/sites` once before, and keep the `\` that cron needs before `%`:
 
-The same applies when a run stops early for other reasons:
+```text
+0 3 * * 0 docker run --rm --user "$(id -u):$(id -g)" -v "$HOME/sites:/output" drumsergio/wayback-archive:1.6.1 example.com --quiet -o "/output/$(date +\%F)" >> $HOME/sites.log 2>&1
+```
 
-- **Throttling.** When the Wayback Machine refuses 5 requests in a row, the run stops, and the next one carries on with the rest of the queue and tries those 5 files last.
-- **`MAX_FILES`.** The summary says how many queued URLs were not fetched (`Stopped at MAX_FILES; 87 queued URLs not fetched`). Running again with a higher `MAX_FILES`, or without it, continues the same crawl.
+`--quiet` prints only problems, each with its address, and the summary. The last lines then have the time too, also after an error during a run or when the copy was finished already.
 
-Every file is written to a temporary name first and renamed into place once complete, so a run killed mid-write never leaves a truncated file behind; a temporary file left by a run killed outright is removed when the next run starts.
+If more than 50 files fail, the summary shows the first 50, and `.wayback-archive-failed.txt` in the folder has all of them.
 
-The summary at the end lists the URLs that failed, up to 50, so what is missing from the copy is visible without scrolling back through the log.
+## Settings without flags
+
+Every option is also an environment variable. On macOS and Linux:
+
+```bash
+export WAYBACK_URL="example.com"
+export MAX_FILES=50
+wayback-archive
+```
+
+In PowerShell:
+
+```powershell
+$env:WAYBACK_URL = "example.com"
+$env:MAX_FILES = "50"
+wayback-archive
+```
+
+In the Windows command prompt:
+
+```cmd
+set WAYBACK_URL=example.com
+set MAX_FILES=50
+wayback-archive
+```
+
+Or put them in [a `.env` file](configuration.md#the-env-file).
+
+## From Python
+
+[Install the package with pip](getting-started.md#install-with-pip) in a virtual environment. An install with pipx has only the command.
+
+```python
+import wayback_archive
+
+result = wayback_archive.download(
+    "example.com",
+    output_dir="./my_website",
+    max_files=50,
+)
+print(result.downloaded, result.waiting, result.failed)
+print(result.start_page)
+```
+
+The options are the names of the flags with underscores (`single_page`, `request_delay`, `minify_css`). One that you leave out comes from its environment variable, then its default.
+
+The result has:
+
+- `downloaded`: how many files the copy has, those of earlier runs included
+- `failed`: a dictionary from address to reason
+- `waiting`: how many files the next run asks for
+- `timestamp`: the capture date of the saved start page, as the Wayback Machine writes it. It is empty when an older version began the copy and did not note the date
+- `start_page`: the path of the file to open, or `None`. It is relative if `output_dir` is
+
+| Exception | When |
+|---|---|
+| `ValueError` | The address or the value of an option is not valid |
+| `TypeError` | An option does not exist |
+| `OSError` | The folder cannot be written, or the disk is full |
+| `RuntimeError` | Nothing was saved, the archive kept refusing, the folder holds something else or is in use, or an option differs from the first run |
 
 ## Exit status
 
-- **0**: the start page was saved, even if some assets failed or `MAX_FILES` stopped the crawl. The summary lists what failed.
-- **1**: the run failed, with a one-line `Error:` message. That happens when `WAYBACK_URL` is not a Wayback Machine URL, when nothing could be saved because the start page has no usable capture, when the start page was saved raw but could not be processed (so no links were followed), or when the Wayback Machine refused 5 requests in a row (see below). Files saved so far stay in place.
-- **2**: bad arguments or settings, caught before anything is downloaded: no Wayback URL, a `MAX_FILES` that is not a positive whole number, a `REQUEST_DELAY` that is not 0 or more seconds, an on/off option that is not one of the accepted values. The command prints its usage line and an `error:` message naming the setting.
-- **130**: stopped with Ctrl-C. The summary is printed, what was saved stays, and the next run resumes.
+- **0**: the start page was saved, or the copy was complete already. Some files can have failed, can be incomplete, or can wait for the next run. The summary says so.
+- **1**: the run failed. The start page has no good capture, or the archive refused it or could not be reached. The copy has lost its start page, and could not get it again. The archive refused 5 files in a row. The folder cannot be written, the disk is full, or another run is using the folder. The program that read the output closed it.
+- **2**: something in the command is wrong, and nothing was downloaded or changed. An address, an option or a setting is not valid, an option differs from the first run, or the folder holds something else.
+- **130**: stopped with Ctrl-C. The next run resumes.
+- **143**: stopped by SIGTERM on Unix. The next run resumes.
 
 ### When the Wayback Machine refuses
 
-A request the Wayback Machine throttles (HTTP 429) or answers with its own 502, 503 or 504 is retried up to 5 times in total. The waits grow 0, 2, 4, 8 and 16 seconds, each after the first with up to a second of random jitter added. When the answer carries a `Retry-After` header, the tool waits that long instead, but never more than 120 seconds. An answer slower than the timeout is retried twice, and so is a file whose transfer is cut off halfway; a connection that cannot be opened at all is not retried. A 429 or 5xx that is an archived capture (it carries a `memento-datetime` header) is the page as it was captured and is never retried. With `REQUEST_DELAY` set, the tool also waits that many seconds, give or take 20%, before every Wayback request.
+The archive limits how much one computer can ask for, and it is sometimes down. The tool waits and tries again, and says so. [How it works](how-it-works.md#waits-and-retries) has the times.
 
-A file still refused after its retries is refused for one of three reasons: `throttled` (a 429), `unavailable` (a 5xx, or a read timeout that outlived its retries) or `connection` (no answer, or a transfer cut off every time). This also counts for the extra requests a file can need: another timestamp after a 404, a better capture in place of a bad one, and the check of the fonts a stylesheet names. When 5 files in a row are refused, the run stops rather than keep asking. Those 5 are not counted as failed: they go to the end of the queue, the progress is saved, and the next run tries them after the rest. A few captures are damaged in the archive itself and are refused every time. When 5 or more of those are all that is left, every further run ends this way, and the copy is as complete as it can get. The summary is titled `Download stopped early`, and the command then exits 1 with a line such as:
+When 5 files in a row are refused, the run stops with status 1. What was saved stays, and the next run asks for the rest, those 5 at the end. Wait some minutes before you repeat the command.
 
-```text
-Error: Stopped: the Wayback Machine refused 5 requests in a row (last: throttled); try again later
-```
+A few captures are damaged in the archive and are refused every time. If every new run ends at the same 5 files, the copy is as complete as it can get.

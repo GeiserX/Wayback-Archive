@@ -33,8 +33,8 @@ class TestSanitizeOutputRelpath:
             ("img name.png", "img name.png"),
             ("v1.2.3/lib.js", "v1.2.3/lib.js"),
             # A leading dot becomes "_", except in .well-known.
-            (".htaccess", "_htaccess"),
-            ("a/.b/.c.png", "a/_b/_c.png"),
+            (".htaccess", "_.htaccess"),
+            ("a/.b/.c.png", "a/_.b/_.c.png"),
             (".well-known/x.json", ".well-known/x.json"),
             # Dot segments collapse the way a web server resolves them.
             ("a/./b.png", "a/b.png"),
@@ -156,10 +156,9 @@ class TestGetLocalPathContainment:
     )
     def test_rewritten_link_matches_written_file(self, url, link):
         """A collapsed URL's link points at the file that gets written."""
-        self.downloader._current_page_url = "http://example.com/"
         local_path = self.downloader._get_local_path(url)
 
-        assert self.downloader._get_relative_link_path(url, "asset") == link
+        assert self.downloader._get_relative_link_path(url, "asset", "http://example.com/") == link
         # The link is relative to the root page, so resolving it against the
         # output root must land on the exact file the downloader writes.
         assert os.path.realpath(os.path.join(self.config.output_dir, link)) == os.path.realpath(local_path)

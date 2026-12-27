@@ -67,6 +67,9 @@ class Crawl:
                 self.err = exc
         self.out = log.getvalue()
         self.directory = directory
+        # A mark stands for a link until the file is written. None may reach the copy.
+        mark = self.downloader._MARK.encode()
+        assert not [file for file in Path(directory).rglob("*") if file.is_file() and mark in file.read_bytes()]
         self.urls = [u for u, _ in self.raw]
         self.originals = [re.sub(r"^https://web\.archive\.org/web/\d+([a-z]+_)?/", "", u) for u in self.urls]
 
@@ -75,6 +78,8 @@ class Crawl:
 
 
 def saved_html(out, body, head="", site=None, **k):
+    """The saved page. A test may call this again with another page: fresh, or the finished copy would stay."""
+    k = {"fresh": True, **k}
     return Crawl({ORIGIN + "/": page(body, head), **(site or {})}, out, **k)["index.html"]
 
 
@@ -104,10 +109,15 @@ def local_path(out, path, kind=None):
 THROTTLED = (429, b"", {})
 
 
+def is_complete(out):
+    """True when the folder holds a finished copy and no progress to go on from."""
+    return json.loads((out / STATE_FILE).read_text())["complete"]
+
+
 def state(out, **over):
     out.mkdir(parents=True, exist_ok=True)
     s = {
-        "version": 1,
+        "version": 2,
         "complete": False,
         "wayback_url": URL,
         "start_url": ORIGIN + "/",
@@ -118,7 +128,6 @@ def state(out, **over):
         "queue": [ORIGIN + "/b"],
         "files_downloaded": 1,
         "failed_urls": [],
-        "files_skipped": 0,
         "corrupted_fonts": [],
         "path_kinds": {},
         "kind_by_path": {},

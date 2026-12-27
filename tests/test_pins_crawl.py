@@ -4,7 +4,7 @@ from tests.fake_wayback import ORIGIN, Crawl, make, page, saved_html
 
 
 def test_different_port(out):
-    assert "<body>p</body>" in saved_html(out, '<a href="http://example.com:8080/x">p</a>')
+    assert "<body><a>p</a></body>" in saved_html(out, '<a href="http://example.com:8080/x">p</a>')
 
 
 def test_table_header_background(out):

@@ -77,9 +77,8 @@ def test_blank_output_uses_env(monkeypatch):
 def test_missing_url_first(monkeypatch, capsys):
     monkeypatch.setenv("REMOVE_ADS", "ture")
     r = invoke([], capsys)
-    assert r[0] == 2 and r[2].endswith(
-        "error: a Wayback URL is required: pass it as the first argument or set WAYBACK_URL\n"
-    )
+    assert r[0] == 2
+    assert "error: a domain or URL is required: pass it as the first argument or set WAYBACK_URL\n" in r[2]
 
 
 def test_first_validation_error():
@@ -159,8 +158,11 @@ def test_refusal_queue(out):
     site = {ORIGIN + "/": page("".join(f'<img src="{i}.png">' for i in range(6)))}
     site.update({f"{ORIGIN}/{i}.png": THROTTLED for i in range(6)})
     r = Crawl(site, out)
-    assert str(r.err) == "Stopped: the Wayback Machine refused 5 requests in a row (last: throttled); try again later"
-    assert "\nDownload stopped early\n" in r.out
+    assert (
+        str(r.err)
+        == "Stopped: the Wayback Machine refused 5 requests in a row, because it asks for fewer requests. Run the same command again later to continue"
+    )
+    assert "\nStopped early\n" in r.out
     assert json.loads(r[STATE_FILE])["queue"] == [f"{ORIGIN}/{i}.png" for i in (5, 0, 1, 2, 3, 4)]
 
 

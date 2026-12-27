@@ -8,7 +8,7 @@ from wayback_archive.downloader import WaybackDownloader
 
 
 def test_unknown_version(out):
-    state(out, version=2)
+    state(out, version=3)
     r = Crawl({ORIGIN + "/": page("")}, out)
     assert "not a resumable state; starting fresh" in r.out and r.originals == [ORIGIN + "/"]
 
@@ -18,7 +18,7 @@ def test_state_schema(out):
     s = json.loads((out / STATE_FILE).read_text())
     assert (
         list(s)
-        == "version complete wayback_url start_url original_timestamp base_url domain visited queue files_downloaded failed_urls files_skipped corrupted_fonts path_kinds kind_by_path".split()
+        == "version complete wayback_url options start_url original_timestamp base_url domain visited queue files_downloaded failed_urls corrupted_fonts names path_kinds kind_by_path summary".split()
         and s["visited"] == ["index.html"]
     )
 
@@ -87,7 +87,7 @@ def test_atomic_replace(out, monkeypatch):
     real, names = (os.replace, [])
     monkeypatch.setattr(os, "replace", lambda a, b: (names.append(Path(a).name), real(a, b)))
     Crawl({ORIGIN + "/": page("")}, out)
-    assert names == [f".wayback-archive-{os.getpid()}.part"]
+    assert set(names) == {f".wayback-archive-{os.getpid()}.part"}
 
 
 def test_already_at_limit(out):

@@ -11,6 +11,7 @@ import time
 
 import pytest
 
+from tests.fake_wayback import make
 from wayback_archive.config import Config
 from wayback_archive.downloader import WaybackDownloader
 
@@ -22,7 +23,6 @@ LIMIT = 5.0  # seconds of CPU
 def dl(tmp_path):
     config = Config(wayback_url="https://web.archive.org/web/20200101000000/http://example.com/", output_dir=tmp_path)
     downloader = WaybackDownloader(config)
-    downloader._current_page_url = BASE
     downloader.corrupted_fonts = {"http://example.com/d/bad.woff"}
     return downloader
 
@@ -39,8 +39,10 @@ HOSTILE = {
     "unclosed url() in a stylesheet": lambda dl: dl._extract_css_urls("url(" + " " * 5000, BASE),
     "unclosed url() in a style attribute": lambda dl: _page(dl, f'<p style="background:url({" " * 5000}">x</p>'),
     "unclosed url() on a page with a base": lambda dl: _page(dl, f"<base href='/q/'><style>url({' ' * 4000}</style>"),
-    "unclosed absolute url()": lambda dl: dl._rewrite_css_urls("url(/a" + " " * 240000, BASE),
-    "unclosed relative url()": lambda dl: dl._rewrite_css_urls("url(a" + " " * 240000 + "url(" + " " * 5000, BASE),
+    "unclosed absolute url()": lambda dl: dl._rewrite_css_urls("url(/a" + " " * 240000, BASE, BASE),
+    "unclosed relative url()": lambda dl: dl._rewrite_css_urls(
+        "url(a" + " " * 240000 + "url(" + " " * 5000, BASE, BASE
+    ),
     "unclosed url() in a font rule": lambda dl: dl._remove_corrupted_fonts_from_css(
         "@font-face{src:url(" + " " * 5000 + "}", BASE
     ),
@@ -84,10 +86,14 @@ def test_hostile_input_takes_linear_time(dl, hostile):
     assert spent < LIMIT
 
 
-def test_a_very_long_base_does_not_multiply_the_page(dl):
+@pytest.mark.parametrize("redirect", [False, True])
+def test_a_very_long_base_does_not_multiply_the_page(dl, redirect):
     """Half a page of base address, resolved for thousands of links, took gigabytes."""
     base = "http://example.com/" + "b" * 3000 + "/"
-    page, links = _page(dl, f"<base href='{base}'>" + "".join(f"<a href='{n}.html'>x</a>" for n in range(50)))
+    if redirect:
+        dl._last_final_url = "https://web.archive.org/web/20200101000000/" + base
+    tag = "" if redirect else f"<base href='{base}'>"
+    page, links = _page(dl, tag + "".join(f"<a href='{n}.html'>x</a>" for n in range(50)))
     assert links == [f"http://example.com/d/{n}.html" for n in range(50)]
     assert "<base" not in page
 
@@ -108,7 +114,7 @@ class TestTheSameReferencesAreFound:
 
     @pytest.mark.parametrize("url", ['url( "/x.png" )', "url( /x.png )"])
     def test_spaces_inside_a_rewritten_url(self, dl, url):
-        assert dl._rewrite_css_urls(url, BASE) == "url(../x.png)"
+        assert dl._rewrite_css_urls(url, BASE, BASE) == "url(../x.png)"
 
     @pytest.mark.parametrize("src", ['url( "bad.woff" )', "url(bad.woff )", 'url( " bad.woff")'])
     def test_a_corrupted_font_is_dropped(self, dl, src):
@@ -146,3 +152,21 @@ class TestTheSameReferencesAreFound:
     def test_assets_named_in_a_script(self, dl):
         js = 'a("http://example.com/a.png","http://example.com/b","http://example.com/c.css?v=1")'
         assert dl._extract_js_urls(js, BASE) == ["http://example.com/a.png", "http://example.com/c.css?v=1"]
+
+
+def test_unfinished_expressions_in_a_script(tmp_path):
+    dl = make({}, tmp_path)[0]
+    script = "[=/]" * 250_000
+    started = time.process_time()
+    assert dl._without_js_comments(script) == script
+    assert time.process_time() - started < 3
+    assert dl._without_js_comments("a = b\n/ 2; x = /[/]*'/; // gone\nc") == "a = b\n/ 2; x = /[/]*'/;  \nc"
+
+
+def test_unclosed_character_classes_are_not_minified(tmp_path):
+    dl = make({}, tmp_path, minify_js=True)[0]
+    script = "=/[" * 200_000
+    started = time.process_time()
+    assert dl._minify_js(script) == script
+    assert time.process_time() - started < 2
+    assert dl._minify_js("a = /[a-z]/ ;  b") == "a=/[a-z]/;b"

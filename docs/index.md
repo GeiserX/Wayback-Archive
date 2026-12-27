@@ -21,7 +21,12 @@ hide:
 
 ---
 
-**Wayback-Archive** is a command-line tool that rescues a whole website from the [Wayback Machine](https://web.archive.org/). Give it one archived URL and you get a folder that opens in a browser and looks like the site did on that day: every page and asset the crawl can reach, links rewritten to the local copies, the Wayback Machine's toolbar and URL prefixes gone. It installs from PyPI in one command ([Getting started](getting-started.md)) and every setting is a flag or an environment variable ([Configuration](configuration.md)).
+**Wayback-Archive** is a command-line tool that saves a website from the [Wayback Machine](https://web.archive.org/). Give it the address of the site and, if you want, a date. You get a folder that opens in a browser, with the pages and files that the archive has from around that date. The links point at the saved files, and the toolbar of the Wayback Machine is gone.
+
+```bash
+pipx install wayback-archive
+wayback-archive example.com
+```
 
 <div class="grid cards" markdown>
 
@@ -31,11 +36,11 @@ hide:
 
     `pipx install wayback-archive`, or pip, or a checkout. Python 3.10 or newer.
 
--   :material-play-circle-outline: **[First run](usage.md)**
+-   :material-play-circle-outline: **[Usage](usage.md)**
 
     ---
 
-    One URL, one command, a quick test with `--max-files`, and how to open the copy on macOS, Linux and Windows.
+    Choose a date, save one page or a whole site, stop and resume, open and share the copy.
 
 -   :material-tune: **[Configuration](configuration.md)**
 
@@ -47,13 +52,13 @@ hide:
 
     ---
 
-    The crawl steps, the nearby-timestamp fallback and what the tool talks to.
+    The crawl steps, what happens when a capture is missing, and what the tool talks to.
 
 </div>
 
 ## The result
 
-A snapshot of python.org from 31 December 2005, rescued with the quick-start command (`--max-files 50`) and opened from the copy. No Wayback toolbar, no `web.archive.org` in the links, the stylesheet and images served from the folder on disk.
+A snapshot of python.org from 31 December 2005, saved with `--max-files 50` and opened from the copy. No Wayback toolbar, no `web.archive.org` in the links, the stylesheet and images served from the folder on disk.
 
 ![The rescued python.org homepage of 31 December 2005, opened from the local copy: the original layout, stylesheet and images, with no Wayback Machine toolbar](images/screenshots/restored.png)
 
@@ -67,8 +72,8 @@ A snapshot of python.org from 31 December 2005, rescued with the quick-start com
 <figcaption>Links inside the copy lead to rescued pages</figcaption>
 </figure>
 <figure markdown>
-![The end of a run in a terminal: numbered download lines for HTML, CSS and image files, then the Download Complete block with the files downloaded, failed and skipped](images/screenshots/terminal.png)
-<figcaption>The run, and what success looks like</figcaption>
+![The end of a run in a terminal: numbered download lines for HTML, CSS and image files, then a summary with the files downloaded, failed and skipped](images/screenshots/terminal.png)
+<figcaption>The end of a run, in version 1.6. The summary now says more</figcaption>
 </figure>
 <figure markdown>
 ![The output folder listed one level deep: index.html next to the folders that hold the site's pages, stylesheets and images](images/screenshots/output-tree.png)
@@ -78,57 +83,47 @@ A snapshot of python.org from 31 December 2005, rescued with the quick-start com
 
 ## What it saves
 
-- Every page and asset the crawl can reach from the URL you give it: HTML, CSS, JavaScript, images and fonts. Links are followed in HTML, in CSS (`@import`, `url()`) and in JavaScript.
-- Links rewritten to relative paths, so pages open from the folder and lead to each other without touching the Wayback Machine again.
-- Pages and files the snapshot is missing, when one of up to three other Wayback timestamps (a day either side and a week earlier) has them. A capture that is an archived error or a Cloudflare challenge page is replaced with the nearest good capture.
-- Google Fonts, saved locally so text renders offline. A font file the archive returns as an HTML error page is dropped instead of breaking the stylesheet.
-- jQuery, when the archive lost it, fetched from `code.jquery.com` so the page still works.
-- Social icon groups, button links and cookie banners, kept working in the copy.
-- URLs held in `data-*` attributes, such as lazy-loaded images and videos.
+- The pages that it can reach by links from the address you give, with their styles, scripts, images, media and fonts. The full list is on [Features](features.md), with the comparison against `wget --mirror` and `httrack`.
+- Styles, images and fonts that the pages load from other hosts.
+- The nearest good capture of a file that is missing or broken at the date of its page. The archive keeps each file with a date of its own, so a copy can mix files from some weeks, or from years when captures are rare. The summary says from when they are.
 
-Analytics and ads are removed by default (`REMOVE_TRACKERS`, `REMOVE_ADS`); external iframes only when `REMOVE_EXTERNAL_IFRAMES=true`. Optional minification of HTML, CSS, JavaScript and images makes the folder smaller. The full list is on [Features](features.md), with the comparison against `wget --mirror` and `httrack`.
+Analytics and ads are removed by default. Links to other sites become text, and phone and mail links do nothing when clicked. [Configuration](configuration.md) has an option for each.
 
 ## How it runs
 
 ```mermaid
 flowchart LR
     WB[Wayback Machine<br/>web.archive.org]
-    CLI[wayback-archive<br/>one process, settings from flags or the environment]
-    Q[Queue of discovered URLs]
-    OUT[(OUTPUT_DIR<br/>./output by default)]
-    FB[Fallbacks:<br/>other Wayback timestamps,<br/>the nearest good capture,<br/>Google Fonts, code.jquery.com,<br/>the Squarespace CDN]
+    CLI[wayback-archive]
+    Q[Queue of addresses found]
+    OUT[(Your folder<br/>./output by default)]
+    FB[Google Fonts, code.jquery.com,<br/>the Squarespace CDN]
 
     WB --> CLI
     CLI --> Q --> CLI
     CLI --> OUT
-    CLI -. only when a file is missing .-> FB
+    CLI -. only when the archive has no copy .-> FB
 ```
 
-1. The page at the Wayback URL you give (`WAYBACK_URL`) is fetched first.
-2. Its HTML, CSS and JavaScript are parsed for links and every new URL joins the queue.
-3. Each queued file is downloaded, parsed the same way, rewritten and written under `OUTPUT_DIR`.
-4. A 404 from the archive is retried at up to three other timestamps. A file still missing is fetched live only when it is hosted on Google Fonts, `code.jquery.com` or the Squarespace CDN; anything else is counted as failed.
-5. When the queue is empty the run prints a `Download Complete!` block with the files downloaded, failed and skipped.
-
-`--max-files` (`MAX_FILES`) stops the crawl after trying that many files, failed ones included, which is the way to try a big site without waiting for all of it. The crawl fetches files in the order it finds them, so on a site whose stylesheet is only reached through `@import` a short run can stop before it; the quick start's snapshot links its stylesheet directly and has it within the first 50 files. Settings come from command-line flags, the environment or a `.env` file in the working directory, in that order of precedence; `wayback-archive --help` lists every flag. A Python script can call `wayback_archive.download()` with the same options. See [How it works](how-it-works.md) for the steps in detail and [Configuration](configuration.md) for every option.
+The tool saves the start page, reads which files and pages it names, and goes on until nothing is left or `--max-files` is reached. Then it prints a summary: what was saved, what failed and why, what waits for the next run, and the file to open. [How it works](how-it-works.md) has the steps in detail.
 
 ## What it does not do
 
-- It reads the Wayback Machine only. A live site is not a valid `WAYBACK_URL`; for live sites use `wget`, `httrack` or [web-mirror](https://github.com/GeiserX/web-mirror).
-- It never fetches the archived site's own domain, or any other host, from the live Internet, with three exceptions: Google Fonts, `code.jquery.com` and Squarespace's CDN, and only for a file the archive lacks. Other external links stay external in the copy.
-- It cannot rebuild what the archive never captured. A page missing at every nearby timestamp is counted under `Files failed` and its links stay broken.
-- It does not run JavaScript. Content a page loaded at runtime from an API is not discovered unless its URL appears in the page's HTML, CSS, JavaScript or `data-*` attributes.
+- It does not download the live site. For that, use `wget`, `httrack` or [web-mirror](https://github.com/GeiserX/web-mirror).
+- It cannot save what the archive never captured. Such a file is listed under `Files failed`, and links to it stay broken.
+- It does not find pages that no saved page links to. If you know the address of one, save it with a command of its own, in another folder.
+- It does not run JavaScript. Content that a page loaded from a server while it was open is not in the copy, unless its address is in the page or in a script.
+- It does not save scripts and frames of other hosts, except the scripts of the Squarespace CDN. Parts of a page that need them, such as an embedded video, work only online, if they still exist.
 
 ## Privacy
 
-- The tool contacts `web.archive.org` (or another `archive.org` host, when the Wayback Machine redirects to one), and only when a file is missing there, `fonts.googleapis.com` and `fonts.gstatic.com` for a Google Font, `code.jquery.com` for jQuery, or the Squarespace CDN for a file hosted there. It sends nothing anywhere else and has no telemetry.
-- Analytics and tracker scripts and ads are removed while the pages are rewritten (`REMOVE_TRACKERS` and `REMOVE_ADS`, both on by default). External iframes, such as an embedded video, stay in the copy and load from the network unless `REMOVE_EXTERNAL_IFRAMES=true`. `REMOVE_CLICKABLE_CONTACTS=true` (the default) also points `tel:` and `mailto:` links at `#`.
-- The output is plain files on your disk. Nothing is uploaded.
+- While it downloads, the tool talks to the Wayback Machine. Only when that has no copy of a file on Google Fonts, `code.jquery.com` or the Squarespace CDN, it asks that host. It has no telemetry, and it uploads nothing.
+- When you open the copy online, your browser can contact other sites. Scripts and frames of other hosts load from there. So do files of other hosts that wait for the next run, or that the archive lacks. A form of another site still sends what you type to its live address. A saved script can load data from the live site by its full address. To be sure that nothing goes out, open the copy without a connection.
 
 ## Getting help
 
-- If a page looks wrong, read [Troubleshooting](troubleshooting.md) first: fonts, missing icons and libraries that do not load are the usual causes.
-- Open an [issue](https://github.com/GeiserX/Wayback-Archive/issues) with the `WAYBACK_URL`, the tail of the run's output including the `Download Complete!` block, and your Python version.
+- If a page looks wrong, read [Troubleshooting](troubleshooting.md) first.
+- Open an [issue](https://github.com/GeiserX/Wayback-Archive/issues) with your command, the summary at the end of the run, and the output of `wayback-archive --version`.
 - [Releases](https://github.com/GeiserX/Wayback-Archive/releases) list what changed in each version.
 - To send a fix, read [Development](development.md).
 

@@ -9,6 +9,7 @@ from urllib.parse import unquote
 
 import pytest
 
+from tests.fake_archive import saved
 from wayback_archive.config import Config
 from wayback_archive.downloader import WaybackDownloader
 
@@ -82,8 +83,8 @@ class TestResume:
         pages = _site(4)
         out = _run_interrupted(_make_downloader(out_dir), pages, interrupt_at=SITE + "/p2.html")
 
-        assert "Download interrupted" in out
-        assert "Files successfully downloaded: 3" in out
+        assert "\nInterrupted\n" in out
+        assert "Saved: 3 pages, " in out
         state = _state(out_dir)
         assert state["complete"] is False
         assert state["queue"][0] == SITE + "/p2.html"  # the interrupted file goes back first
@@ -92,11 +93,10 @@ class TestResume:
         calls, out = _run(_make_downloader(out_dir), pages)
         assert "Resuming: 3 files done, 2 queued" in out
         assert calls == [SITE + "/p2.html", SITE + "/p3.html"]
-        assert "Files successfully downloaded: 5" in out
-        assert "Files skipped (duplicates): 0" in out
-        assert "Download Complete!" in out
-        assert not (out_dir / WaybackDownloader.STATE_FILE).exists()
-        assert {p.name for p in out_dir.iterdir()} == {"index.html"} | {f"p{i}.html" for i in range(4)}
+        assert "Saved: 5 pages, " in out and "(2 new in this run)" in out
+        assert "\nComplete: all linked pages and files were saved\n" in out
+        assert _state(out_dir)["complete"] is True
+        assert saved(out_dir) == ["index.html"] + [f"p{i}.html" for i in range(4)]
 
     def test_same_folder_named_another_way_resumes(self, tmp_path, monkeypatch):
         pages = _site(3)
@@ -105,30 +105,32 @@ class TestResume:
         calls, _ = _run(_make_downloader("out"), pages)
         assert calls == [SITE + "/p1.html", SITE + "/p2.html"]
 
-    def test_other_wayback_url_starts_fresh(self, tmp_path):
+    def test_other_wayback_url_leaves_the_folder_alone(self, tmp_path):
         out_dir = tmp_path / "out"
         _run_interrupted(_make_downloader(out_dir), _site(2), interrupt_at=SITE + "/p1.html")
 
         other = "https://web.archive.org/web/20210101000000/http://example.com/"
-        calls, out = _run(_make_downloader(out_dir, wayback_url=other), _site(2))
-        assert "starting fresh" in out
-        assert "Resuming" not in out
-        assert calls[0] == SITE + "/"
+        before = {p.name: p.read_bytes() for p in out_dir.iterdir()}
+        dl = _make_downloader(out_dir, wayback_url=other)
+        calls = _serve(dl, _site(2))
+        with pytest.raises(RuntimeError, match="holds an unfinished copy of .*--fresh"):
+            dl.download()
+        assert calls == [] and {p.name: p.read_bytes() for p in out_dir.iterdir()} == before
 
     def test_state_is_saved_every_25_files(self, tmp_path):
         out_dir = tmp_path / "out"
         dl = _make_downloader(out_dir)
         pages = _site(30)
-        seen = {}
+        seen = []
         real_save = dl._save_state
 
         def spy(*args):
-            seen.setdefault("visited", len(dl.config.visited_urls))
+            seen.append(len(dl.config.visited_urls))
             real_save(*args)
 
         dl._save_state = spy
         _run(dl, pages)
-        assert seen["visited"] == 25
+        assert seen == [0, 25]  # the first one just before the start page is written
 
     def test_resume_keeps_extensionless_kinds(self, tmp_path):
         # The extension an extensionless stylesheet got must survive the
@@ -151,7 +153,7 @@ class TestStops:
         out_dir = tmp_path / "out"
         pages = _site(4)
         _, out = _run(_make_downloader(out_dir, max_files=2), pages)
-        assert "Stopped at MAX_FILES; 3 queued URLs not fetched" in out
+        assert "\nWaiting: 3 files. Links to them do not open yet. To continue, " in out
         assert _state(out_dir)["complete"] is False
 
         calls, out = _run(_make_downloader(out_dir), pages)
@@ -169,16 +171,26 @@ class TestStops:
         assert sorted(calls) == sorted(refused)
         assert "Files failed: 0" in out
 
+    def test_a_refused_jquery_is_not_replaced_by_the_cdn(self, tmp_path):
+        """The archive may have the site's own version, so the next run asks for it."""
+        out_dir = tmp_path / "out"
+        pages = {SITE + "/": _page("/jquery.js")}
+        dl = _make_downloader(out_dir)
+        with patch.object(dl, "_fetch_from_live_cdn", return_value=b"/*3.7.1*/") as live:
+            _run(dl, pages, refuse={SITE + "/jquery.js"})
+        assert not live.called and _state(out_dir)["queue"] == [SITE + "/jquery.js"]
+        _run(_make_downloader(out_dir), {**pages, SITE + "/jquery.js": b"/*1.4.2*/"})
+        assert (out_dir / "jquery.js").read_bytes() == b"/*1.4.2*/"
+
     def test_jquery_rescued_by_the_cdn_ends_a_refusal_streak(self, tmp_path):
         out_dir = tmp_path / "out"
-        paths = [f"/p{i}.html" for i in range(4)] + ["/jquery.min.js"] + [f"/q{i}.html" for i in range(4)]
+        paths = [f"/p{i}.js" for i in range(4)] + ["/jquery.min.js"] + [f"/q{i}.js" for i in range(4)]
         pages = {SITE + "/": _page(*paths)}
-        refused = {SITE + p for p in paths}
+        refused = {SITE + p for p in paths} - {SITE + "/jquery.min.js"}
         dl = _make_downloader(out_dir)
         with patch.object(dl, "_fetch_from_live_cdn", return_value=b"/*jq*/"):
-            _, out = _run(dl, pages, refuse=refused)
-        assert "Download Complete!" in out
-        assert "Files failed: 8" in out
+            calls, out = _run(dl, pages, refuse=refused)
+        assert len(calls) == 10 and "Refused or not answered by the Wayback Machine: " in out
 
 
 class TestSummary:
@@ -186,10 +198,10 @@ class TestSummary:
         paths = [f"/missing{i:02}.png" for i in range(53)]
         pages = {SITE + "/": b"<html><body>" + "".join(f'<img src="{SITE}{p}">' for p in paths).encode() + b"</body>"}
         _, out = _run(_make_downloader(tmp_path / "out"), pages)
-        out = out[out.index("Download Complete!") :]
+        out = out[out.index("Finished, but 53 files failed") :]
         assert "Files failed: 53" in out
-        assert "Total files processed: 54" in out
-        assert f"\n  {SITE}/missing00.png\n" in out
+        assert "Saved: 1 page, " in out
+        assert f"\n  {SITE}/missing00.png (no usable capture)\n" in out
         assert f"{SITE}/missing49.png" in out
         assert f"{SITE}/missing50.png" not in out
         assert "  ... and 3 more" in out
@@ -207,7 +219,7 @@ class TestSummary:
 
         dl._process_html = flaky
         _, out = _run(dl, pages)
-        assert "Files successfully downloaded: 1" in out
+        assert "Saved: 1 page, " in out
         assert "Files failed: 1" in out
         assert (out_dir / "p0.html").read_bytes() == pages[SITE + "/p0.html"]
 
@@ -215,8 +227,8 @@ class TestSummary:
         out_dir = tmp_path / "out"
         pages = {SITE + "/": _page("/.wayback-archive-state.json"), SITE + "/.wayback-archive-state.json": b"{}"}
         _run(_make_downloader(out_dir, max_files=2), pages)
-        assert (out_dir / "_wayback-archive-state.json").read_bytes() == b"{}"
-        assert not (out_dir / WaybackDownloader.STATE_FILE).exists()
+        assert (out_dir / "_.wayback-archive-state.json").read_bytes() == b"{}"
+        assert _state(out_dir)["complete"] is True  # the tool's own
 
     @pytest.mark.parametrize(
         "name",
@@ -236,6 +248,8 @@ class TestSummary:
         out_dir = tmp_path / "out"
         pages = {SITE + "/": _page(name, "/p.html"), SITE + name: b"{}", SITE + "/p.html": _page()}
         _run(_make_downloader(out_dir), pages)
+        assert _state(out_dir)["complete"] is True  # the tool's own
+        (out_dir / WaybackDownloader.STATE_FILE).unlink()
         names = {p.name for p in out_dir.rglob("*")}
         assert "p.html" in names and not any(name.startswith(".") for name in names)
         # Behind the rename stands a check that knows these names as they are.
@@ -254,7 +268,7 @@ class TestSummary:
         _run(_make_downloader(out_dir, max_files=1), _site(1))
         path = out_dir / WaybackDownloader.STATE_FILE
         state = json.loads(path.read_text())
-        state["queue"] = [SITE + "/../../save/http://other.example/", "file:///etc/passwd", None, SITE + "/p0.html"]
+        state["queue"] = [SITE + "/../../save/http://other.example/", "file:///etc/passwd", SITE + "/p0.html"]
         path.write_text(json.dumps(state))
         calls, _ = _run(_make_downloader(out_dir), _site(1))
         assert calls == [SITE + "/save/http://other.example/", SITE + "/p0.html"]
@@ -317,7 +331,8 @@ class TestRedirectedStart:
     @pytest.mark.parametrize("start", ["", "#top", "x/../index.html"])
     def test_interrupt_on_a_redirected_start_page_resumes_on_the_new_host(self, tmp_path, start):
         out_dir = tmp_path / "out"
-        wayback_url, start = self.OLD_WAYBACK + start, self.OLD + "/" + start
+        # The address of the start page goes through the rules of a link.
+        wayback_url, start = self.OLD_WAYBACK + start, self.OLD + "/" + start.removeprefix("x/../")
         dl = _make_downloader(out_dir, wayback_url=wayback_url)
         self._serve(dl, [], interrupt_in_process=True, start=start)
         with pytest.raises(KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
@@ -337,7 +352,7 @@ class TestDamagedState:
         out_dir = tmp_path / "out"
         out_dir.mkdir()
         (out_dir / WaybackDownloader.STATE_FILE).write_text(
-            json.dumps({"version": 1, "complete": False, "start_url": SITE + "/", "wayback_url": WAYBACK_URL})
+            json.dumps({"version": 2, "complete": False, "start_url": SITE + "/", "wayback_url": WAYBACK_URL})
         )
         calls, out = _run(_make_downloader(out_dir), _site(1))
         assert "starting fresh" in out

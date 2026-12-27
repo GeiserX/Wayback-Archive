@@ -6,12 +6,14 @@ server, or a proxy before it, would resolve them.
 """
 
 import io
+import json
 import re
 
 import requests
 from requests.adapters import BaseAdapter
 
 from wayback_archive import cli
+from wayback_archive.downloader import WaybackDownloader
 
 TS = "20200101000000"
 SITE = "http://victim.example/"
@@ -58,4 +60,10 @@ def run_cli(monkeypatch, pages, out, *flags) -> tuple[int, FakeArchive]:
 
 
 def saved(out) -> list[str]:
-    return sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    """The files of the copy, without the record the tool itself keeps of a finished run."""
+    files = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
+    record = WaybackDownloader.STATE_FILE
+    if record in files:
+        assert json.loads((out / record).read_text())["options"]  # written by the tool, not by a page
+        files.remove(record)
+    return sorted(files)

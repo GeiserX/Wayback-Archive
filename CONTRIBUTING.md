@@ -9,12 +9,12 @@ Bug reports and pull requests are welcome. For a security problem, follow
 git clone https://github.com/GeiserX/Wayback-Archive.git
 cd Wayback-Archive
 python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r config/requirements-dev.txt
 pip install -e .
 ```
 
-Python 3.10 or newer.
+Python 3.10 or newer. On Windows, activate with `.venv\Scripts\activate`.
 
 ## Before you push
 
@@ -53,10 +53,11 @@ python -I .github/scripts/site-check.py site
 ## Cutting a release
 
 1. Set `__version__` in `wayback_archive/__init__.py` to the new version.
-2. Move the `[Unreleased]` entries in `CHANGELOG.md` under the new version and date. For a new minor or major release, update the Docker tag in the README to `X.Y`.
-3. Merge that to `main`, then tag it: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. Optional dry run: `gh workflow run release.yml --ref vX.Y.Z` builds and checks the package without publishing it.
-5. Publish a GitHub release for the tag. The release workflow checks that the tag matches `__version__`, publishes to PyPI, attaches the wheel and sdist to the release, and pushes the Docker image.
+2. Move the `[Unreleased]` entries in `CHANGELOG.md` under the new version and date.
+3. Update the Docker tag in `README.md`, `docs/getting-started.md` and `docs/usage.md` to `X.Y.Z`. `--help` takes it from `__version__`.
+4. Merge that to `main`, then tag it: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+5. Optional dry run: `gh workflow run release.yml --ref vX.Y.Z` builds and checks the package without publishing it.
+6. Publish a GitHub release for the tag. The release workflow checks that the tag matches `__version__`, publishes to PyPI, attaches the wheel and sdist to the release, and pushes the Docker image.
 
 Publishing needs the PyPI trusted publisher (workflow `release.yml`, environment `pypi`)
 and the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`; without them the

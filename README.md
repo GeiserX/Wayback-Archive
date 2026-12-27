@@ -17,43 +17,39 @@
 
 ---
 
-Wayback-Archive is a command-line tool that downloads an archived website from the [Wayback Machine](https://web.archive.org/) and rebuilds it as a folder you can open offline. It fetches every page and asset it can find in the snapshot, rewrites the links to local paths and removes the Wayback Machine's own toolbar, scripts and URL prefixes, so the copy looks like the site did on that day. `wget --mirror` and `httrack` do not understand Wayback Machine URLs; this does.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/GeiserX/Wayback-Archive/main/docs/images/screenshots/restored.png" alt="The python.org homepage of 31 December 2005, rescued and opened from the local copy: original layout, stylesheet and images, no Wayback Machine toolbar" width="900"/>
-</p>
-
-## Features
-
-- Saves HTML, CSS, JavaScript, images and fonts, following links in HTML, CSS and JavaScript until nothing is left to fetch.
-- Every link in the copy points at the local file, so pages open and lead to each other without the Wayback toolbar or its URL prefixes.
-- A page or file missing from the snapshot is looked up at up to three other Wayback timestamps (a day either side and a week earlier) before it is given up on.
-- A capture that is an archived error or a Cloudflare challenge page is replaced with the nearest good capture.
-- Google Fonts are saved locally, and a font the archive returns as an HTML error page is dropped instead of breaking the page.
-- Pages still work when the archive lost jQuery: a copy is fetched from `code.jquery.com` instead.
-- The copy keeps social icon groups, external button links and cookie banners.
-- Analytics and ads are stripped by default; external iframes too, with `REMOVE_EXTERNAL_IFRAMES=true`.
-- Optional HTML, CSS, JavaScript and image minification for a smaller folder.
+Wayback-Archive saves a website from the [Wayback Machine](https://web.archive.org/) in a folder that you can open offline. Give it the address of the site to get its newest good capture, or add a date. At the end it names the file to open.
 
 ## Quick start
 
+You need Python 3.10 or newer and [pipx](https://pipx.pypa.io/stable/installation/).
+
 ```bash
 pipx install wayback-archive
-wayback-archive "https://web.archive.org/web/20051231235226/http://www.python.org/" --max-files 50
-open output/index.html                     # Linux: xdg-open output/index.html
+wayback-archive --version
 ```
 
-Every option is also an environment variable, so the same run can be written as:
+If the command is not found, run `pipx ensurepath` and open a new terminal. Then save a whole site:
 
 ```bash
-WAYBACK_URL="https://web.archive.org/web/20051231235226/http://www.python.org/" MAX_FILES=50 wayback-archive
+wayback-archive example.com -o my_website
 ```
 
-Use 1.6.1 or later: in earlier versions a crafted archived page can plant files that run a command on your computer ([changelog](https://github.com/GeiserX/Wayback-Archive/blob/main/CHANGELOG.md)). `pipx upgrade wayback-archive` moves an existing install (one made with Python 3.9 needs `pipx reinstall --python python3.10 wayback-archive` instead). Needs Python 3.10 or newer (pip on 3.9 finds no release it can install); `pip install` works too, and the other install paths are in [Getting started](https://geiserx.github.io/Wayback-Archive/getting-started/). That run takes about a minute, ends with a `Download Complete!` block counting the files downloaded, failed and skipped, and opens from disk as the page above: the homepage, its stylesheet and its images are all within the first 50 files. Drop `--max-files` to fetch the whole site. On another site a short run can stop before a stylesheet that is only reached through `@import`, because the crawl fetches files in the order it finds them. Every setting is a flag, an environment variable or a line in a `.env` file, in that order of precedence; `wayback-archive --help` lists them and [Configuration](https://geiserx.github.io/Wayback-Archive/configuration/) explains each one.
+Save one page and its files:
+
+```bash
+wayback-archive example.com/about --single-page -o page
+```
+
+Try 50 files first, then resume without the limit:
+
+```bash
+wayback-archive example.com --max-files 50 -o trial
+wayback-archive example.com -o trial
+```
 
 ### Run with Docker
 
-Save the same 50-file copy in `output` without installing Python. See [Getting started](https://geiserx.github.io/Wayback-Archive/getting-started/#with-docker) for image tags and permissions.
+On macOS or Linux, this tries 50 files of one capture without installing Python:
 
 ```bash
 mkdir -p output
@@ -62,16 +58,65 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/output:/output" \
   "https://web.archive.org/web/20051231235226/http://www.python.org/" --max-files 50
 ```
 
+Then open `output/index.html`. See [Docker tags and permissions](https://geiserx.github.io/Wayback-Archive/getting-started/#with-docker).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/GeiserX/Wayback-Archive/main/docs/images/screenshots/restored.png" alt="The python.org homepage of 31 December 2005, rescued and opened from the local copy: original layout, stylesheet and images, no Wayback Machine toolbar" width="900"/>
+</p>
+
+### Choose a date or folder
+
+```bash
+wayback-archive example.com/blog/ --timestamp 2015 --stay-in-path --exclude "/draft/" -o blog
+```
+
+This takes the capture closest to January 1, 2015, follows only pages under `/blog/` and skips addresses that contain `/draft/`. The dates of a site are listed at `https://web.archive.org/web/*/example.com`. You can also paste a Wayback address, which has its date in it.
+
+### Stop and resume
+
+Press Ctrl-C to stop. To resume, repeat the command with `--no-fresh`, in place of `--fresh` if it has that. A finished copy made with 1.7.0 or later stays as it is when you repeat its command. `--fresh` downloads it again. Use one folder (`-o`) for each site, and keep your own files out of it.
+
+### From Python
+
+For scripts, [install with pip in a virtual environment](https://geiserx.github.io/Wayback-Archive/getting-started/#install-with-pip). pipx installs only the command.
+
+```python
+import wayback_archive
+
+result = wayback_archive.download("example.com", output_dir="copy", single_page=True)
+print(result.start_page)
+```
+
+Every option of the command is also an environment variable or a line in a `.env` file. `download()` does not read `.env`. See [Configuration](https://geiserx.github.io/Wayback-Archive/configuration/).
+
+## Features
+
+- It saves pages with their styles, scripts, images and fonts, and points the links at the saved files. The toolbar and the addresses of the Wayback Machine are removed.
+- When a file is missing at the date of its page, it takes the nearest good capture. The summary says from when the files are.
+- Styles, images and fonts of other hosts are saved too. Their scripts are not, so some parts of a page can need the Internet.
+- By default it removes ads and trackers, and turns most links to other sites, phone numbers and mail addresses off. Use `--no-remove-external-links-keep-anchors` and `--no-remove-clickable-contacts` to keep them.
+- It waits between requests, and slows down when the archive asks for it.
+
+## Upgrade safely
+
+Use 1.6.1 or later. In earlier releases a crafted page could plant files that run commands on your computer. Treat downloaded files as untrusted. If you use 1.6, first read what to do with your unfinished copies in [Before you upgrade from 1.6](https://github.com/GeiserX/Wayback-Archive/blob/main/CHANGELOG.md#before-you-upgrade-from-16).
+
+```bash
+pipx upgrade wayback-archive
+```
+
+With pip, run `pip install --upgrade wayback-archive` in the same environment. For a pipx install made with Python 3.9, run `pipx reinstall --python python3.10 wayback-archive`.
+
 ## Documentation
 
 The full documentation is at https://geiserx.github.io/Wayback-Archive/.
 
 - [Getting started](https://geiserx.github.io/Wayback-Archive/getting-started/): pipx, pip or a checkout, and the first run
 - [Configuration](https://geiserx.github.io/Wayback-Archive/configuration/): every environment variable and its default
-- [Usage](https://geiserx.github.io/Wayback-Archive/usage/): macOS, Linux and Windows shells, the quick test, opening the copy
+- [Usage](https://geiserx.github.io/Wayback-Archive/usage/): resume, limits, scheduled runs, opening and sharing the copy, exit status
 - [Features](https://geiserx.github.io/Wayback-Archive/features/): the full list and the comparison with wget and httrack
 - [How it works](https://geiserx.github.io/Wayback-Archive/how-it-works/): the crawl steps, the fallbacks and the project layout
-- [Troubleshooting](https://geiserx.github.io/Wayback-Archive/troubleshooting/): fonts, missing icons, libraries that do not load
+- [Troubleshooting](https://geiserx.github.io/Wayback-Archive/troubleshooting/): install errors, error messages, missing pictures and scripts
 - [Development](https://geiserx.github.io/Wayback-Archive/development/): tests and contributing
 - [Related projects](https://geiserx.github.io/Wayback-Archive/related/): the other Wayback tools
 - [Tools & Discounts](https://geiserx.github.io/Wayback-Archive/tools/): encrypted off-site storage, hosting for long crawls

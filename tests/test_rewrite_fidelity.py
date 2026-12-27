@@ -61,7 +61,7 @@ class TestExternalReferencesLoseTheWaybackPrefix:
     def test_css_url_and_import_get_their_original_address(self):
         dl = _make_dl()
         css = f'@import "{WA}cs_/https://cdn.other.com/a.css";.a{{background:url({WA}im_/https://cdn.other.com/b.png)}}'
-        assert dl._rewrite_css_urls(css, "https://site.com/s.css") == (
+        assert dl._rewrite_css_urls(css, "https://site.com/s.css", "") == (
             '@import "https://cdn.other.com/a.css";.a{background:url(https://cdn.other.com/b.png)}'
         )
 
@@ -94,8 +94,8 @@ class TestExternalReferencesLoseTheWaybackPrefix:
 
     def test_quoted_external_url_with_a_space_keeps_the_whole_address(self):
         css = f'.a{{background:url("{W}im_/https://cdn.other.com/a b.png")}}'
-        assert _make_dl()._rewrite_css_urls(css, "https://site.com/s.css") == (
-            '.a{background:url("https://cdn.other.com/a b.png")}'
+        assert _make_dl()._rewrite_css_urls(css, "https://site.com/s.css", "") == (
+            ".a{background:url(https://cdn.other.com/a%20b.png)}"
         )
 
 
@@ -139,7 +139,7 @@ class TestUrlLikeTextStaysText:
                 '<meta itemprop="image" content="https://site.com/it.png"></head><body></body></html>'
             ),
         )
-        assert [m["content"] for m in soup.find_all("meta")] == ["og.png", "og2.png", "tw.png", "it.png"]
+        assert [m["content"] for m in soup.find_all("meta", content=True)] == ["og.png", "og2.png", "tw.png", "it.png"]
         assert links == [f"https://site.com/{n}" for n in ("og.png", "og2.png", "tw.png", "it.png")]
 
     def test_base_href_resolves_srcset_and_formaction(self):
@@ -216,15 +216,14 @@ class TestCommentsAndScripts:
 class TestCssFragments:
     def test_fragment_survives_relative_rewrite(self):
         dl = _make_dl()
-        dl._current_page_url = "https://site.com/"
         css = ".a{mask:url(/img/sprite.svg#icon)}.b{filter:url(https://site.com/f.svg#blur)}"
-        assert dl._rewrite_css_urls(css, "https://site.com/") == (
+        assert dl._rewrite_css_urls(css, "https://site.com/", "https://site.com/") == (
             ".a{mask:url(img/sprite.svg#icon)}.b{filter:url(f.svg#blur)}"
         )
 
     def test_fragment_survives_with_relative_links_off(self):
         dl = _make_dl(MAKE_INTERNAL_LINKS_RELATIVE="false")
-        assert dl._rewrite_css_urls(".a{mask:url(/s.svg#i)}", "https://site.com/") == (
+        assert dl._rewrite_css_urls(".a{mask:url(/s.svg#i)}", "https://site.com/", "") == (
             ".a{mask:url(https://site.com/s.svg#i)}"
         )
 

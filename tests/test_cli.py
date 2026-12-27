@@ -210,22 +210,26 @@ class TestFlags:
         assert exc_info.value.code == 130
         assert "Interrupted" in capsys.readouterr().err
 
-    def test_not_a_wayback_url_exits_1_without_traceback(self, capsys):
+    def test_invalid_site_exits_2_without_traceback(self, capsys):
         with pytest.raises(SystemExit) as exc_info:
-            main(["https://example.com/"])
+            main(["https://bad host/"])
         err = capsys.readouterr().err
-        assert exc_info.value.code == 1
-        assert err.startswith("Error: WAYBACK_URL must look like")
+        assert exc_info.value.code == 2
+        assert err.startswith("Error: 'https://bad host/' is not a web address. Give one such as example.com")
         assert "Traceback" not in err
 
 
 class TestPythonAPI:
     def test_download_builds_config_from_arguments(self, tmp_path):
+        from contextlib import nullcontext
+
         import wayback_archive
 
         seen = {}
 
         class FakeDownloader:
+            session = nullcontext()
+
             def __init__(self, config):
                 seen["config"] = config
 

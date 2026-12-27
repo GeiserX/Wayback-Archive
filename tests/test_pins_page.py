@@ -7,7 +7,7 @@ from wayback_archive.downloader import WaybackDownloader
 
 
 def test_replay_script(out):
-    assert "script" not in saved_html(out, '<script src="/_static/js/x.js"></script>')
+    assert "script" not in saved_html(out, '<script src="/_static/js/wombat.js"></script>')
 
 
 def test_ruffle_script(out):
@@ -99,8 +99,8 @@ def test_wrapped_contact(out):
     )
 
 
-def test_unchanged_relative_link(out):
-    assert '<a href="b">' in saved_html(
+def test_absolute_original_link(out):
+    assert f'<a href="{ORIGIN}/b">' in saved_html(
         out, '<a href="b">x</a>', make_internal_links_relative=False, make_non_www=False
     )
 

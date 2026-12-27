@@ -153,8 +153,7 @@ class TestWwwIsAPrefixNotACharacterSet:
         }
         calls, out = _archive(dl, pages)
         assert sorted(calls) == sorted(pages)
-        # Each later link to a known page is a duplicate: 1 on the home page, 3 on each other.
-        assert "Files skipped (duplicates): 7" in out
+        assert "Saved: 3 pages, " in out
 
 
 class TestCssOnlyQueuesRealGoogleFonts:
@@ -356,49 +355,21 @@ class TestFontCleanupKeepsTheRestOfTheCss:
         assert "url(../fonts/glyphicons-halflings-regular.woff) format('woff')" in result
         assert "url(../fonts/glyphicons-halflings-regular.ttf) format('truetype')" in result
 
-    def test_url_patterns_cannot_run_past_the_closing_paren(self, monkeypatch):
-        """Structural guard against the quadratic scan, without timing.
-
-        Every url() pattern must stop its unbounded character classes at ')'.
-        A class that only stops at a quote runs to the end of the file from
-        each url( it tries, which is quadratic and swallows neighbouring rules.
-        """
-        import re as real_re
-
-        import wayback_archive.downloader as module
-
-        seen = []
-
-        class Recorder:
-            def __getattr__(self, name):
-                return getattr(real_re, name)
-
-            def sub(self, pattern, *args, **kwargs):
-                seen.append(pattern)
-                return real_re.sub(pattern, *args, **kwargs)
-
-            def findall(self, pattern, *args, **kwargs):
-                seen.append(pattern)
-                return real_re.findall(pattern, *args, **kwargs)
-
-            def finditer(self, pattern, *args, **kwargs):
-                seen.append(pattern)
-                return real_re.finditer(pattern, *args, **kwargs)
+    def test_url_patterns_cannot_run_past_the_closing_paren(self):
+        """Unquoted URL scans must stop at a bracket, even in malformed CSS.
+        A quoted string can contain brackets and stops at its own quote."""
+        import re
 
         dl = _make_downloader()
-        dl.session.get = lambda *a, **k: _Response(404)
-        dl.corrupted_fonts.add("http://example.com/fonts/my.woff2")
-        monkeypatch.setattr(module, "re", Recorder())
-        dl._check_and_remove_corrupted_fonts_in_css(REWRITTEN_CSS, "http://example.com/css/s.css")
-        dl._remove_corrupted_fonts_from_css(REWRITTEN_CSS)
-        dl._remove_legacy_font_formats_from_css(REWRITTEN_CSS)
-        monkeypatch.undo()
-
-        url_patterns = [p for p in seen if "url" in p]
-        assert url_patterns
-        for pattern in url_patterns:
-            for negated in real_re.findall(r"\[\^((?:\\.|[^\]])*)\][*+]", pattern):
-                assert ")" in negated, pattern
+        for pattern in (dl._URL, dl._IMPORT, dl._FONT_SRC_ENTRY):
+            unquoted = pattern.pattern.replace(dl._QUOTED, "")
+            classes = re.findall(r"\[\^((?:\\.|[^\]])*)\][*+]", unquoted)
+            assert classes and all(")" in chars for chars in classes)
+        css = 'url("a)b.png") url(next.png)'
+        assert dl._extract_css_urls(css, "http://example.com/") == [
+            "http://example.com/a)b.png",
+            "http://example.com/next.png",
+        ]
 
     def test_large_plain_stylesheet_passes_through_unchanged(self):
         css = "".join(f".c{i}{{background:url(img/a{i}.png)}}" for i in range(4000))
@@ -434,7 +405,8 @@ class TestFontProbe:
         dl._check_and_remove_corrupted_fonts_in_css(css, "http://example.com/two.css")
         assert len(dl.session.calls) == 1
 
-    def test_corrupted_google_font_is_removed_from_the_saved_stylesheet(self, tmp_path):
+    @pytest.mark.parametrize("live_status", [200, 404])
+    def test_corrupted_google_font_is_removed_only_if_live_fails(self, tmp_path, live_status):
         """The probe used to run on rewritten CSS, where the Google font had
         become a local path, so it probed example.com/fonts.gstatic.com/... and
         the corruption was only found after the stylesheet was saved."""
@@ -449,12 +421,13 @@ class TestFontProbe:
                 + font.encode()
                 + b") format('woff2')}p{color:red}",
                 font: b"<!DOCTYPE html><html><body>error</body></html>",
-            }
+            },
+            live_status=live_status,
         )
         with contextlib.redirect_stdout(io.StringIO()):
             dl.download()
         saved = (output_dir / "s.css").read_text()
-        assert "x.woff2" not in saved
+        assert ("x.woff2" in saved) == (live_status == 200)
         assert "p{color:red}" in saved
         assert not any("example.com/fonts.gstatic.com" in url for url, _ in dl.session.calls)
 
@@ -486,12 +459,13 @@ class TestGoogleFontsIsAHostMatch:
     def test_foreign_stylesheet_is_not_queued_as_google_fonts(self, tmp_path, href):
         page = b'<html><head><link rel="stylesheet" href="' + href.encode() + b'"></head><body></body></html>'
         session, files = self._run(tmp_path, page)
-        assert not any("evil.test" in url for url, _ in session.calls)
+        # Saved like any stylesheet of another host: from the archive only.
+        assert all(url.startswith("https://web.archive.org/web/") for url, _ in session.calls)
         assert not any(f.startswith("fonts.googleapis.com") for f in files)
 
     def test_site_stylesheet_mentioning_google_fonts_keeps_its_own_fonts(self):
         dl = _make_downloader()
-        css = dl._rewrite_css_urls("a{src:url(/s/x.woff2)}", "http://example.com/s.css?fonts.googleapis.com")
+        css = dl._rewrite_css_urls("a{src:url(/s/x.woff2)}", "http://example.com/s.css?fonts.googleapis.com", "")
         assert "fonts.gstatic.com" not in css
 
     def test_foreign_url_mentioning_gstatic_is_not_made_local(self):
@@ -499,6 +473,7 @@ class TestGoogleFontsIsAHostMatch:
         css = dl._rewrite_css_urls(
             "a{background:url(http://evil.test/a.png?fonts.gstatic.com)}",
             "http://example.com/s.css",
+            "",
         )
         assert "http://evil.test/a.png" in css
 
