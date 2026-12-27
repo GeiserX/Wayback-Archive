@@ -1,10 +1,8 @@
 """CSS references are found and written whole."""
 
-import time
-
 import pytest
 
-from tests.fake_wayback import FONT_CSS, FONT_FILE, ORIGIN, REPLAY, Crawl, make, page
+from tests.fake_wayback import FONT_CSS, FONT_FILE, ORIGIN, REPLAY, Crawl, cpu_seconds, make, page
 
 SHEET = ORIGIN + "/css/s.css"
 
@@ -90,7 +88,5 @@ def test_a_root_relative_google_font_is_asked_where_it_is_linked(out):
 )
 def test_time_is_linear(out, css):
     d, _ = make({}, out)
-    start = time.perf_counter()
-    d._extract_css_urls(css, SHEET)
-    d._rewrite_css_urls(css, SHEET, SHEET)
-    assert time.perf_counter() - start < 5
+    assert cpu_seconds(lambda: d._extract_css_urls(css, SHEET)) < 5
+    assert cpu_seconds(lambda: d._rewrite_css_urls(css, SHEET, SHEET)) < 5

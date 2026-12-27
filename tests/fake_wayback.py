@@ -4,6 +4,8 @@ import contextlib
 import io
 import json
 import re
+import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -104,6 +106,18 @@ def invoke(argv, capsys=None):
 
 def local_path(out, path, kind=None):
     return make({}, out)[0]._get_local_path(path if "://" in path else ORIGIN + path, kind).relative_to(out).as_posix()
+
+
+def cpu_seconds(work):
+    """The time that the work itself takes: coverage counts lines, which can cost more, and other programs do not count."""
+    tracer = sys.gettrace()
+    sys.settrace(None)
+    try:
+        start = time.process_time()
+        work()
+        return time.process_time() - start
+    finally:
+        sys.settrace(tracer)
 
 
 THROTTLED = (429, b"", {})

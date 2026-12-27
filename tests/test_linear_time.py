@@ -6,12 +6,10 @@ work takes milliseconds.
 """
 
 import html
-import sys
-import time
 
 import pytest
 
-from tests.fake_wayback import make
+from tests.fake_wayback import cpu_seconds, make
 from wayback_archive.config import Config
 from wayback_archive.downloader import WaybackDownloader
 
@@ -75,15 +73,7 @@ HOSTILE = {
 
 @pytest.mark.parametrize("hostile", HOSTILE.values(), ids=HOSTILE.keys())
 def test_hostile_input_takes_linear_time(dl, hostile):
-    tracer = sys.gettrace()
-    sys.settrace(None)  # coverage counts lines, which costs more than the work
-    try:
-        start = time.process_time()
-        hostile(dl)
-        spent = time.process_time() - start
-    finally:
-        sys.settrace(tracer)
-    assert spent < LIMIT
+    assert cpu_seconds(lambda: hostile(dl)) < LIMIT
 
 
 @pytest.mark.parametrize("redirect", [False, True])
@@ -157,16 +147,14 @@ class TestTheSameReferencesAreFound:
 def test_unfinished_expressions_in_a_script(tmp_path):
     dl = make({}, tmp_path)[0]
     script = "[=/]" * 250_000
-    started = time.process_time()
+    assert cpu_seconds(lambda: dl._without_js_comments(script)) < 3
     assert dl._without_js_comments(script) == script
-    assert time.process_time() - started < 3
     assert dl._without_js_comments("a = b\n/ 2; x = /[/]*'/; // gone\nc") == "a = b\n/ 2; x = /[/]*'/;  \nc"
 
 
 def test_unclosed_character_classes_are_not_minified(tmp_path):
     dl = make({}, tmp_path, minify_js=True)[0]
     script = "=/[" * 200_000
-    started = time.process_time()
+    assert cpu_seconds(lambda: dl._minify_js(script)) < 2
     assert dl._minify_js(script) == script
-    assert time.process_time() - started < 2
     assert dl._minify_js("a = /[a-z]/ ;  b") == "a=/[a-z]/;b"
