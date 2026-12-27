@@ -551,7 +551,10 @@ class WaybackDownloader:
     # wrapper or quote, then the archive host (archive.org or any of its
     # subdomains: web., wayback., web-beta.), any scheme. Matched with
     # re.IGNORECASE: host names are case-insensitive.
-    _WAYBACK_PREFIX = r"""\s*(?:url\(\s*)?["']?\s*(?:https?://(?:[a-z-]+\.)?archive\.org(?::\d+)?)?"""
+    # The value is stripped first, and each \s* belongs to what comes before
+    # it: two that can meet split a run of spaces in every possible way, and
+    # a page full of spaces then takes minutes.
+    _WAYBACK_PREFIX = r"""(?:url\(\s*)?(?:["']\s*)?(?:https?://(?:[a-z-]+\.)?archive\.org(?::\d+)?)?"""
 
     def _extract_original_url_from_path(self, path: str) -> str | None:
         """Extract original URL from Wayback Machine path in HTML."""
@@ -559,6 +562,7 @@ class WaybackDownloader:
             return None
 
         try:
+            path = path.lstrip()
             # Handle protocol-relative URLs: //web.archive.org/web/...
             if path.startswith("//"):
                 path = "https:" + path
@@ -574,9 +578,14 @@ class WaybackDownloader:
                 extracted = extracted.rstrip(".,;:'\"")
                 # A ")" belongs to the URL when it closes a "(" inside it
                 # (File_(2).png); an unmatched one closes a url(...) wrapper.
-                while extracted.endswith(")") and extracted.count(")") > extracted.count("("):
-                    extracted = extracted[:-1].rstrip(".,;:'\"")
-                return extracted
+                unmatched = extracted.count(")") - extracted.count("(")
+                end = len(extracted)
+                while unmatched > 0 and extracted[end - 1] == ")":
+                    unmatched -= 1
+                    end -= 1
+                    while extracted[end - 1] in ".,;:'\"":
+                        end -= 1
+                return extracted[:end]
 
             # Pattern for mailto:/tel:/whatsapp: in wayback URLs
             # Handle both /web/... and https://web.archive.org/web/...
@@ -999,8 +1008,14 @@ class WaybackDownloader:
         Returns:
             The path relative to output_dir, with a leading "/".
         """
-        relative = path.relative_to(Path(self.config.output_dir))
-        return "/" + "/".join(relative.parts)
+        return "/" + "/".join(self._output_parts(path))
+
+    def _output_parts(self, path: Path) -> tuple[str, ...]:
+        """The components of a path from _get_local_path below output_dir.
+
+        Not relative_to: it builds every parent folder, which takes seconds
+        for one link made of thousands of slashes."""
+        return path.parts[len(Path(self.config.output_dir).parts) :]
 
     def _get_relative_link_path(self, url: str, kind: str = "page") -> str:
         """
@@ -1410,7 +1425,9 @@ class WaybackDownloader:
         """
         data, bom_encoding = EncodingDetector.strip_byte_order_mark(content)
         if is_html:
-            declared = EncodingDetector.find_declared_encoding(data, is_html=True)
+            # It reads the first 5% with patterns that go quadratic on a run of
+            # "<meta", so give it at most 16 KB to read; browsers stop at 1 KB.
+            declared = EncodingDetector.find_declared_encoding(data[: 20 * 16384], is_html=True)
         else:
             match = re.match(rb"\s*@charset\s+[\"']([\w.:-]+)[\"']", data, re.IGNORECASE)
             declared = match.group(1).decode("ascii") if match else None
@@ -1635,10 +1652,16 @@ class WaybackDownloader:
 
         return css
 
+    # In every url() pattern below the reference starts on a non-space, and
+    # spaces are matched after it only behind a closing quote (unquoted, they
+    # are part of the reference). Otherwise \s* and the reference share a run
+    # of spaces in every possible way, and an unclosed url( takes cubic time.
+
     # One src entry: url(), its format() and the comma joining it to the
     # entry before. [^"'()] keeps a match inside its own url().
     _FONT_SRC_ENTRY = re.compile(
-        r'(,\s*)?url\s*\(\s*(["\']?)([^"\'()]*)\2\s*\)(?:\s*format\s*\([^)]*\))?', re.IGNORECASE
+        r'(,\s*)?url\s*\(\s*(?:(["\'])\s*)?((?:[^"\'()\s][^"\'()]*)?)(?(2)\2\s*)\)(?:\s*format\s*\([^)]*\))?',
+        re.IGNORECASE,
     )
     _FONT_FACE_BLOCK = re.compile(r"@font-face\s*\{[^{}]*\}", re.IGNORECASE)
 
@@ -1777,9 +1800,12 @@ class WaybackDownloader:
 
     def _extract_css_urls(self, css: str, base_url: str) -> list[str]:
         """Extract URLs from CSS content."""
-        urls = []
-        # A commented-out rule loads nothing; CSS comments do not nest.
-        css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+        urls: dict[str, None] = {}  # in order, each once
+        # A commented-out rule loads nothing; CSS comments do not nest. Only
+        # the text up to the last "*/" is searched: past it, every "/*" would
+        # be followed to the end of the file in vain.
+        closed = css.rfind("*/") + 2 if "*/" in css else 0
+        css = re.sub(r"/\*.*?\*/", "", css[:closed], flags=re.DOTALL) + css[closed:]
 
         # Extract @import URLs
         import_pattern = r'@import\s+(?:url\()?["\']?((?:[^"\'()]|\([^"\'()]*\))+)["\']?\)?'
@@ -1789,12 +1815,10 @@ class WaybackDownloader:
             original = self._extract_original_url_from_path(import_url)
             if original:
                 import_url = original
-            normalized = self._normalize_url(import_url, base_url)
-            if normalized not in urls:
-                urls.append(normalized)
+            urls[self._normalize_url(import_url, base_url)] = None
 
         # Extract url() references (images, fonts, etc.)
-        url_pattern = r'url\s*\(\s*["\']?((?:[^"\'()]|\([^"\'()]*\))+)["\']?\s*\)'
+        url_pattern = r'url\s*\(\s*(?:["\']\s*)?((?=\S)(?:[^"\'()]|\([^"\'()]*\))+)(?:["\']\s*)?\)'
         for match in re.finditer(url_pattern, css, re.IGNORECASE):
             css_url = match.group(1).strip()
             # Skip data URIs and special protocols
@@ -1809,11 +1833,9 @@ class WaybackDownloader:
                     # Absolute path from domain root - construct full URL
                     parsed_base = urlparse(base_url)
                     css_url = f"{parsed_base.scheme}://{parsed_base.netloc}{css_url}"
-                normalized = self._normalize_url(css_url, base_url)
-                if normalized not in urls:
-                    urls.append(normalized)
+                urls[self._normalize_url(css_url, base_url)] = None
 
-        return urls
+        return list(urls)
 
     def _rewrite_css_urls(self, css: str, base_url: str) -> str:
         """Rewrite URLs in CSS to relative paths."""
@@ -1853,8 +1875,10 @@ class WaybackDownloader:
             if self._is_internal_url(normalized) or is_google_font or is_squarespace_cdn:
                 # @import names a stylesheet; a bare url() names an asset, and
                 # the two want different extensions when the URL carries none.
-                preceding = match.string[: match.start()].rstrip()
-                reference_kind = "stylesheet" if preceding.endswith("@import") else "asset"
+                before = match.start()
+                while before and match.string[before - 1].isspace():
+                    before -= 1
+                reference_kind = "stylesheet" if match.string.endswith("@import", 0, before) else "asset"
                 if reference_kind == "stylesheet":
                     # Note it before the branch below, which does not run at
                     # all with relative links off - the imported stylesheet
@@ -1929,7 +1953,7 @@ class WaybackDownloader:
         # root-relative path. One pass: a second pattern run after the first
         # re-matched the paths it had just written.
         css = re.sub(
-            r'url\s*\(\s*["\']?((?:https?://|/)(?:[^"\'()]|\([^"\'()]*\))+)["\']?\s*\)',
+            r'url\s*\(\s*["\']?((?:https?://|/)(?:[^"\'()]|\([^"\'()]*\))+)(?:["\']\s*)?\)',
             replace_css_url,
             css,
             flags=re.IGNORECASE,
@@ -1939,7 +1963,7 @@ class WaybackDownloader:
 
     def _extract_js_urls(self, js: str, base_url: str) -> list[str]:
         """Extract URLs from JavaScript content."""
-        urls = []
+        urls: dict[str, None] = {}  # in order, each once
 
         # More specific patterns to avoid false positives (like code snippets)
         patterns = [
@@ -1947,12 +1971,17 @@ class WaybackDownloader:
             r'\.src\s*=\s*["\']([^"\']+)["\']',  # src assignments
             r'\.href\s*=\s*["\']([^"\']+)["\']',  # href assignments
             r'url\s*[:=]\s*["\'](https?://[^"\']+)["\']',  # URL properties
-            r'["\'](https?://[^"\']+\.(?:jpg|jpeg|png|gif|svg|webp|css|js|woff|woff2|ttf|eot|otf)[^"\']*)["\']',  # Asset URLs
+            r'["\'](https?://[^"\']+)(?=["\'])',  # Asset URLs: those with a known extension, see below
         ]
+        asset_extension = re.compile(r"\.(?:jpg|jpeg|png|gif|svg|webp|css|js|woff|woff2|ttf|eot|otf)")
 
         for pattern in patterns:
             for match in re.finditer(pattern, js):
                 js_url = match.group(1).strip()
+                # Searched on its own: inside the pattern, an unclosed string
+                # was tried again from every extension in it.
+                if pattern is patterns[-1] and not asset_extension.search(js_url, js_url.index("://") + 4):
+                    continue
                 # Skip if it looks like code, not a URL. A word test ("if")
                 # threw away every .gif; code has spaces or braces. URLs may
                 # hold parentheses and semicolons (File_(2).png, a.png;v=2).
@@ -1966,9 +1995,9 @@ class WaybackDownloader:
                     js_url = original
                 normalized = self._normalize_url(js_url, base_url)
                 if normalized not in urls and self._is_internal_url(normalized):
-                    urls.append(normalized)
+                    urls[normalized] = None
 
-        return urls
+        return list(urls)
 
     def _optimize_image(self, content: bytes, format: str = "JPEG") -> bytes:
         """Optimize image."""
@@ -2170,10 +2199,13 @@ class WaybackDownloader:
         normalized = self._normalize_url(original, base_url)
         if not self._is_internal_url(normalized):
             return original
-        if normalized not in self.config.visited_urls and normalized not in links_to_follow:
+        if normalized not in self.config.visited_urls:
             links_to_follow.append(normalized)
         # The tag the address sits in says what it is (the extension may not).
-        tag = re.search(r"<\s*([a-zA-Z]+)[^<]*$", text[: match.start()])
+        # No real tag is longer than 64 KB, and looking further back for each
+        # address of a huge comment would add up.
+        opened = text.rfind("<", max(0, match.start() - 65536), match.start())
+        tag = re.compile(r"<\s*([a-zA-Z]+)").match(text, opened, match.start()) if opened >= 0 else None
         kind = {"script": "script", "link": "stylesheet", "img": "image"}.get(
             tag.group(1).lower() if tag else "", "asset"
         )
@@ -2205,10 +2237,12 @@ class WaybackDownloader:
                 return value
             return urljoin(base_url, value)
 
-        css_url = re.compile(r'url\s*\(\s*(["\']?)((?:[^"\'()]|\([^"\'()]*\))+)\1\s*\)', re.IGNORECASE)
+        css_url = re.compile(
+            r'url\s*\(\s*(?:(["\'])\s*)?((?=\S)(?:[^"\'()]|\([^"\'()]*\))+)(?(1)\1\s*)\)', re.IGNORECASE
+        )
 
         def resolve_css(css: str) -> str:
-            return css_url.sub(lambda m: f"url({m.group(1)}{resolve(m.group(2))}{m.group(1)})", css)
+            return css_url.sub(lambda m: f"url({m.group(1) or ''}{resolve(m.group(2))}{m.group(1) or ''})", css)
 
         for element in soup.find_all(True):
             for attr_name, value in list(element.attrs.items()):
@@ -2633,12 +2667,14 @@ class WaybackDownloader:
         for meta in soup.find_all("meta", content=True):
             if str(meta.get("http-equiv", "")).lower() != "refresh":
                 continue
-            match = re.match(
-                r"^\s*(\d+)\s*[;,]\s*url\s*=\s*['\"]?(.*?)['\"]?\s*$", _attr_text(meta, "content"), re.IGNORECASE
-            )
+            refresh = _attr_text(meta, "content").strip()
+            match = re.match(r"(\d+)\s*[;,]\s*url\s*=\s*", refresh, re.IGNORECASE)
             if not match:
                 continue
-            delay, target = match.groups()
+            delay, target = match.group(1), refresh[match.end() :]
+            # One quote at either end, matching or not.
+            target = target[1:] if target.startswith(("'", '"')) else target
+            target = target[:-1] if target.endswith(("'", '"')) else target
             target = self._extract_original_url_from_path(target) or target
             normalized_url = self._normalize_url(target, base_url)
             if self._is_internal_url(normalized_url):
@@ -3056,13 +3092,9 @@ class WaybackDownloader:
         # Every append above records the reference as written, which may be
         # relative to this page. Resolve them here, in one place, so the
         # queue only ever holds absolute URLs.
-        crawl_urls: list[str] = []
-        for link_url in links_to_follow:
-            crawl_url = self._crawl_url(link_url, base_url)
-            if crawl_url and crawl_url not in crawl_urls:
-                crawl_urls.append(crawl_url)
+        crawl_urls = dict.fromkeys(self._crawl_url(link_url, base_url) for link_url in links_to_follow)
 
-        return processed_html, crawl_urls
+        return processed_html, [url for url in crawl_urls if url]
 
     def _tracking_key(self, url: str) -> str:
         """The visited/queued key for a URL: the file it is stored as."""
@@ -3145,7 +3177,7 @@ class WaybackDownloader:
         tool's own files: the resume state, which would then resume a crawl
         the archive wrote, or a temporary .part file, which the next run
         deletes. Compared as a case-insensitive disk does."""
-        names = [_fold_name(part) for part in path.relative_to(self.config.output_dir).parts]
+        names = [_fold_name(part) for part in self._output_parts(path)]
         return names[0] == self.STATE_FILE or any(
             name.startswith(".wayback-archive-") and name.endswith(".part") for name in names
         )

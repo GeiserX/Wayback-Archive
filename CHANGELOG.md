@@ -13,6 +13,11 @@ All notable changes to this project are listed here. The format follows
 - An archived page can no longer turn the copy into a git repository, whose settings can make `git status` run a command, or change the `.git` folder of a copy you keep in git. A name that starts with `.git` or `.env` gets `_` for its dot, and a file from a CDN called exactly `HEAD` is stored as `HEAD_`. A site page called `/HEAD` or `/config` keeps its name.
 - Only this tool's own settings are read from `./.env`. A `.env` that came with a downloaded folder could set the proxy or the certificates of every request. **If your `.env` sets `HTTPS_PROXY`, `REQUESTS_CA_BUNDLE` or another variable that is not on the [Configuration](https://geiserx.github.io/Wayback-Archive/configuration/) page, set it in the environment instead.**
 - An archived file can no longer replace the saved progress of a run. A name that differs only in letter case (`.WAYBACK-ARCHIVE-STATE.JSON`) got past the check on macOS and Windows. Names of the tool's temporary `.wayback-archive-*.part` files are refused too.
+- A page, stylesheet or script of a few KB can no longer stall a run for minutes. Several patterns took time that grew with the square or the cube of a run of spaces, brackets or unclosed comments.
+
+### Fixed
+
+- A `<meta http-equiv="refresh">` whose address holds a line break is followed, as browsers do.
 
 ## [1.6.0] - 2026-10-27
 
