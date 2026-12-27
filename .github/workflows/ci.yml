@@ -3,9 +3,9 @@ name: CI
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master, develop ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, master, develop ]
+    branches: [ main ]
 
 # A new push to the same branch or pull request makes the older run moot.
 concurrency:
@@ -64,7 +64,7 @@ jobs:
     # flapping on small changes.
     - name: Test with pytest
       run: |
-        pytest tests/ -v --cov=wayback_archive --cov-report=xml --cov-report=html --cov-fail-under=85
+        pytest tests/ -v --cov=wayback_archive --cov-report=xml --cov-fail-under=85
 
     # Run from outside the checkout and assert where the import came from:
     # python puts the working directory ahead of site-packages, so importing
