@@ -10,6 +10,11 @@ on:
   # or the version check fails.
   workflow_dispatch:
 
+# One run per release. A second one waits: cancelling could stop a publish halfway.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
