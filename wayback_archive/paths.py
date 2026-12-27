@@ -441,7 +441,7 @@ class OutputPaths(UrlRules):
         # one of the site: a web server must not run a saved photo.php.
         host = self._other_host(url)
         if host:
-            path, kind, _, address = self._cdn_path(parsed._replace(netloc=host), kind)
+            path, kind, _, address = self._cdn_path(parsed._replace(netloc=host), kind, index="index")
             return self._place_in_output(path, kind, self.DEFAULT_EXTENSION, address)
 
         url_path, params = self._path_and_params(parsed)
@@ -480,12 +480,12 @@ class OutputPaths(UrlRules):
     def _is_saved_page(self, path: str) -> bool:
         return str(self._resolve_output_path(path + ".html")) in self.config.visited_urls
 
-    def _cdn_path(self, parsed, kind: str | None) -> tuple[str, str | None, str, str]:
+    def _cdn_path(self, parsed, kind: str | None, index: str = "index.html") -> tuple[str, str | None, str, str]:
         """Where a CDN file goes, for _place_in_output: always inside the folder named after its host.
 
         The URL path is made safe on its own, before the host goes in front:
         together, a "%2f..%2f.." in it climbed out of the host's folder. A
-        path with nothing left is index.html. The query names the file as
+        path with nothing left is called index. The query names the file as
         anywhere else: ?format=100w and ?format=800w are two images.
         """
         url_path, params = self._path_and_params(parsed)
@@ -493,11 +493,11 @@ class OutputPaths(UrlRules):
         # No length limit here: _resolve_output_path shortens the final name.
         safe = self._sanitize_output_relpath(path, sys.maxsize)
         if not safe:
-            name = "index.html"
+            name = index
         elif not path.endswith("/"):
             name = safe
         else:
-            name = safe + ("/index.html" if parsed.query or params else "/")
+            name = safe + (f"/{index}" if parsed.query or params else "/")
         address = self._address_of(url_path)
         if not safe or path.endswith("/"):
             address = posixpath.join(address, "index.html")

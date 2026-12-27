@@ -352,9 +352,9 @@ class UrlRules(DownloaderBase):
         # www.gstatic.com and cdn.jsdelivr.net are other people's names.
         site_domain = self._site_host(self.config.domain or "")
         if url_domain == site_domain:
-            if self.config.make_www and not parsed.netloc.startswith("www."):
+            if self.config.make_www and not parsed.netloc.lower().startswith("www."):
                 parsed = parsed._replace(netloc="www." + parsed.netloc)
-            elif not self.config.make_www and self.config.make_non_www and parsed.netloc.startswith("www."):
+            elif not self.config.make_www and self.config.make_non_www and parsed.netloc.lower().startswith("www."):
                 parsed = parsed._replace(netloc=parsed.netloc[4:])
 
         # Drop the fragment, which never reaches the server. The query stays:

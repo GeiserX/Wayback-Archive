@@ -15,6 +15,10 @@ All notable changes to this project are listed here. The format follows
 - **`--timestamp` takes the closest good capture also when the closest one is damaged.** The search for another one started at the damaged capture and not at the date you gave, so it could pick one that is further away.
 - **The files of a replaced start page come from the right date.** When the replacement of a damaged start page redirected to another date, the run named the wrong date and took the other files from it.
 - **A video or other file that the archive has only a piece of is counted under `Incomplete files`.** The copy was called complete.
+- **A stylesheet or picture of another host whose address ends in `/?` and a query gets the right file type.** It was saved as `.html`, so browsers could ignore it, and the pictures of such a stylesheet were missing.
+- **`--make-www` reads `WWW.` in capital letters.** Links with it led nowhere, and their pictures failed. The same holds for `--make-non-www`.
+- **A page that names its old charset with a space, as in `charset = windows-1251`, is no longer garbled.**
+- **A site icon without a file type keeps its type with `--single-page` and `--stay-in-path`.** It was saved as `.html`.
 - **A missing list of failed files is written later.** If `.wayback-archive-failed.txt` could not be written at the end of a run, for example on a full disk, the same command writes it now, with `--no-fresh` in place of `--fresh`. It still downloads nothing. In the same way it removes an old list.
 - **Dates near now are counted in UTC,** as in the archive, and not in the time zone of your computer.
 
