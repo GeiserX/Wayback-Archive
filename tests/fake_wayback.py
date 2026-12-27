@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import requests
 
 import wayback_archive
@@ -121,6 +122,13 @@ def cpu_seconds(work):
 
 
 THROTTLED = (429, b"", {})
+
+
+def symlink(link, target):
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("this account may not create symlinks")
 
 
 def is_complete(out):

@@ -1,6 +1,6 @@
 import re
 
-from tests.fake_wayback import ORIGIN, Crawl, page
+from tests.fake_wayback import ORIGIN, Crawl, page, symlink
 
 SITE = {ORIGIN + "/": page('<script src="a.js"></script><img src="missing.png">'), ORIGIN + "/a.js": b"/*ok*/"}
 FAILURES = ".wayback-archive-failed.txt"
@@ -30,7 +30,7 @@ def test_failure_list_cannot_follow_an_outside_symlink(out, monkeypatch):
     out.mkdir()
     dest = out.parent / "other"
     dest.write_text("keep")
-    (out / FAILURES).symlink_to(dest)
+    symlink(out / FAILURES, dest)
     from wayback_archive.downloader import WaybackDownloader
 
     monkeypatch.setattr(WaybackDownloader, "MAX_FAILED_URLS_SHOWN", 0)

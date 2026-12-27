@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import requests
 
-from tests.fake_wayback import ORIGIN, make
+from tests.fake_wayback import ORIGIN, make, symlink
 from wayback_archive.downloader import UnsafeOutputPathError
 
 PAGE = ORIGIN + "/a/b/"
@@ -38,7 +38,7 @@ def test_the_check_of_the_target_is_not_cached(dl, tmp_path):
     path = dl._get_local_path(ORIGIN + "/in/a.png")
     dl._require_inside_output(path)
     (tmp_path / "elsewhere").mkdir()
-    (output / "in").symlink_to(tmp_path / "elsewhere")
+    symlink(output / "in", tmp_path / "elsewhere")
     with pytest.raises(UnsafeOutputPathError):
         dl._require_inside_output(path)
 
@@ -48,7 +48,7 @@ def test_an_output_folder_that_moves_is_followed(dl, tmp_path):
     for name in ("one", "two"):
         (tmp_path / name).mkdir()
         output.unlink(missing_ok=True)
-        output.symlink_to(tmp_path / name)
+        symlink(output, tmp_path / name)
         assert dl._get_local_path(ORIGIN + "/a.png") == output / "a.png"
 
 

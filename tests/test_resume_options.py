@@ -37,7 +37,9 @@ def test_fresh_fetches_first_page_again_and_keeps_other_files(out):
 
 def test_older_state_without_options_still_resumes(out):
     state(out)
-    assert Crawl(SITE, out).originals == [ORIGIN + "/b"]
+    (out / "index.html").write_bytes(SITE[ORIGIN + "/"])
+    run = Crawl(SITE, out)
+    assert run.originals == [ORIGIN + "/b"] and run.err is None and is_complete(out)
 
 
 def test_fresh_uses_normal_precedence(monkeypatch):

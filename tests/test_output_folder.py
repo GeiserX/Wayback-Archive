@@ -12,7 +12,7 @@ import requests
 
 import wayback_archive
 from tests.fake_archive import saved
-from tests.fake_wayback import ORIGIN, ROOT, STATE_FILE, THROTTLED, TS, Crawl, is_complete, make, page
+from tests.fake_wayback import ORIGIN, ROOT, STATE_FILE, THROTTLED, TS, Crawl, is_complete, make, page, symlink
 from wayback_archive import cli
 from wayback_archive.base import SettingsError
 from wayback_archive.downloader import WaybackDownloader
@@ -350,6 +350,6 @@ def test_a_page_of_a_million_tags_is_saved_as_it_came(out, monkeypatch):
 
 def test_a_link_to_a_hidden_folder_is_not_followed(tmp_path):
     (tmp_path / ".git").mkdir()
-    (tmp_path / "x").symlink_to(".git")
+    symlink(tmp_path / "x", ".git")
     run = Crawl({ORIGIN + "/": page('<a href="/x/hook">h</a>'), ORIGIN + "/x/hook": page("h")}, tmp_path, fresh=True)
     assert not list((tmp_path / ".git").iterdir()) and "hidden folder" in run.out
