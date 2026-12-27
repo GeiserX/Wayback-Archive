@@ -14,8 +14,7 @@ release, and the advisory is published once that release is on PyPI.
 
 ## Supported versions
 
-Only the latest minor release gets security fixes. Today that is 1.5.x; every
-1.4.x version can be made to fetch arbitrary hosts, so upgrade.
+Only the latest minor release receives fixes. Upgrade any installation older than 1.5.0. See the [upgrade notes](https://github.com/GeiserX/Wayback-Archive/pull/55).
 
 ## What counts as a security issue
 

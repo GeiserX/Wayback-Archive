@@ -45,8 +45,8 @@ HTML minification (`OPTIMIZE_HTML=true`) removes the space between inline elemen
 ## Missing links or icons
 
 - Icon groups (social media, contacts) are preserved automatically
-- Button links with `sppb-btn` or `btn` classes are preserved
-- Set `REMOVE_CLICKABLE_CONTACTS=false` to keep `tel:` and `mailto:` links
+- Buttons with the `sppb-btn` or `btn` class always keep external links.
+- Set `REMOVE_CLICKABLE_CONTACTS=false` to keep `tel:` and `mailto:` links, including those on buttons.
 
 ## jQuery or libraries not loading
 

@@ -53,7 +53,7 @@ python -I .github/scripts/site-check.py site
 ## Cutting a release
 
 1. Set `__version__` in `wayback_archive/__init__.py` to the new version.
-2. Move the `[Unreleased]` entries in `CHANGELOG.md` under the new version and date.
+2. Move the `[Unreleased]` entries in `CHANGELOG.md` under the new version and date. For a new minor or major release, update the Docker tag in the README to `X.Y`.
 3. Merge that to `main`, then tag it: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. Optional dry run: `gh workflow run release.yml --ref vX.Y.Z` builds and checks the package without publishing it.
 5. Publish a GitHub release for the tag. The release workflow checks that the tag matches `__version__`, publishes to PyPI, attaches the wheel and sdist to the release, and pushes the Docker image.
