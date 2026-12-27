@@ -701,3 +701,13 @@ class TestCdxOutageIsNotReportedAsNoCapture:
         out = capsys.readouterr().out
         assert "No good capture found" in out
         assert "CDX index did not answer" not in out
+
+
+class TestUnreadableRetryAfter:
+    @pytest.mark.parametrize("value", ["later", "9" * 5000, "Mon, 99 Foo 2020", "Fri, 31 Dec 99999 23:59:59 GMT", "-1"])
+    def test_the_usual_retries_apply(self, local_server, value):
+        """The error it raised was taken for a missing file, and the run went on asking."""
+        local_server.answers = [(429, {"Retry-After": value}), (200, {})]
+        session, base = TestThrottling()._session_on(local_server)
+        assert session.get(base + "x", timeout=5).status_code == 200
+        assert local_server.hits == 2

@@ -16,7 +16,7 @@ import requests
 from bs4 import BeautifulSoup, Comment, Tag
 from bs4.dammit import EncodingDetector
 from requests.adapters import HTTPAdapter
-from urllib3.exceptions import MaxRetryError
+from urllib3.exceptions import InvalidHeader, MaxRetryError
 from urllib3.util.retry import Retry
 
 from wayback_archive.config import Config
@@ -114,7 +114,10 @@ class _PoliteRetry(Retry):
     RETRY_AFTER_STATUS_CODES = frozenset({429})
 
     def get_retry_after(self, response):
-        retry_after = super().get_retry_after(response)
+        try:
+            retry_after = super().get_retry_after(response)
+        except (InvalidHeader, ValueError, OverflowError):
+            return None  # not a number or a date: the usual waits apply
         return None if retry_after is None else min(retry_after, self.RETRY_AFTER_MAX)
 
     def increment(self, method=None, url=None, response=None, error=None, _pool=None, _stacktrace=None):

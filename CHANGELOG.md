@@ -19,6 +19,7 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- A `Retry-After` header that is neither a number nor a date no longer switches the retries off.
 - A `<meta http-equiv="refresh">` whose address holds a line break is followed, as browsers do.
 
 ## [1.6.0] - 2026-10-27
