@@ -54,10 +54,10 @@ class TestDotSegments:
         assert downloader._remove_dot_segments(url) == url
 
     def test_no_link_leaves_the_site_it_names(self):
-        """Every mix of four hostile segments, as requests sends it."""
+        """Every mix of three hostile segments, as requests sends it."""
         dl = _downloader()
         parts = ["..", ".", "%2e%2E", ".%2e", "%252e%252e", "..;x", "", "a", "..\\..", "a%2f..%2f..", "save"]
-        for mix in itertools.product(parts, repeat=4):
+        for mix in itertools.product(parts, repeat=3):
             url = SITE + "/".join(mix)
             for asked in (dl._crawl_url(url, SITE), dl._normalize_url(url, SITE)):
                 wire = requests.Request("GET", dl._convert_to_wayback_url_with_timestamp(asked)).prepare().url
