@@ -6,9 +6,10 @@ import posixpath
 import re
 from urllib.parse import quote, unquote
 
+from wayback_archive.address import urlparse
 from wayback_archive.blocklist import Blocklist
 from wayback_archive.fetch import Fetcher
-from wayback_archive.urls import _host_matches, urlparse
+from wayback_archive.urls import _host_matches
 
 
 class StylesheetRewriter(Blocklist, Fetcher):
@@ -149,6 +150,11 @@ class StylesheetRewriter(Blocklist, Fetcher):
         css = self._rewrite_css_urls(css, base_url, from_url)
         return self._remove_corrupted_fonts_from_css(css, from_url), urls
 
+    def _kept_probe_bytes(self) -> int:
+        """The memory that the answers of the font probes take until the crawl uses them."""
+        answers = (getattr(answer, "content", None) or b"" for answer in self._probed_answers.values())
+        return sum(map(len, self._font_bodies.values())) + sum(map(len, answers))
+
     def _check_and_remove_corrupted_fonts_in_css(self, css: str, base_url: str) -> str:
         """Proactively check font URLs in CSS and detect corrupted ones.
 
@@ -186,6 +192,9 @@ class StylesheetRewriter(Blocklist, Fetcher):
             # A run that has tried its MAX_FILES asks for nothing more.
             if self.config.max_files and tried >= self.config.max_files:
                 break
+            # What is kept waits for the crawl, which asks for the other fonts itself.
+            if self._kept_probe_bytes() >= self.MAX_KEPT_FONT_BYTES:
+                break
             tried += 1
             self._probed_fonts.add(key)
 
@@ -207,11 +216,14 @@ class StylesheetRewriter(Blocklist, Fetcher):
                             self._warn(f"Detected corrupted font in CSS: {name}")
                     elif getattr(response, "_incomplete_gzip", False) is True:
                         font = None  # download_file saves it and lists it as incomplete
-                    if font and sum(map(len, self._font_bodies.values())) + len(font) <= self.MAX_KEPT_FONT_BYTES:
+                    if font and self._kept_probe_bytes() + len(font) <= self.MAX_KEPT_FONT_BYTES:
                         self._font_bodies[key] = font
                         if font is response.content:
                             self._font_sources[key] = response.url
-                elif not self._probe_refusal:
+                elif (
+                    not self._probe_refusal
+                    and self._kept_probe_bytes() + len(response.content or b"") <= self.MAX_KEPT_FONT_BYTES
+                ):
                     self._probed_answers[wayback_url] = response
             except Exception as e:
                 # If we can't check, skip - it will be checked when actually downloaded
@@ -546,7 +558,8 @@ class StylesheetRewriter(Blocklist, Fetcher):
             if not (self._is_internal_url(normalized) or self._is_squarespace_cdn(normalized)):
                 return other_host(match, reference, normalized) or match.group(0)
             if not self._will_fetch(normalized, "media"):
-                return f"url({self._css_token(normalized)})"
+                fragment = "#" + urlparse(reference).fragment if "#" in reference else ""
+                return f"url({self._css_token(normalized + fragment)})"
             stored = self._get_relative_link_path(normalized, kind_of(match), from_url, in_css=True)
             parsed = urlparse(reference)
             if unquote(urlparse(stored).path) == posixpath.normpath(unquote(parsed.path)):

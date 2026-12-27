@@ -7,6 +7,7 @@ Keep credentials in environment variables or a vault. Never commit them.
 - `wayback_archive/cli.py`: the `wayback-archive` entry point; loads `.env` from the working directory and runs the download.
 - `wayback_archive/config.py`: every setting, read from environment variables (`WAYBACK_URL`, `OUTPUT_DIR`, `MAX_FILES`, ...).
 - `wayback_archive/downloader.py`: `WaybackDownloader` and the crawl loop, `download()`. It is one object made of layers, one class per module, and a layer calls only those below it. From the bottom:
+  - `address.py`: functions that read an address, for every layer.
   - `base.py`: every attribute a run keeps, the session, the start URL.
   - `urls.py`: what a URL is. `_normalize_url()`, `_is_internal_url()`; `_crawl_url()` resolves a reference. `blocklist.py`: trackers, ads, and which files of other hosts are saved.
   - `paths.py`: `_get_local_path()` chooses where to save each file, `_get_relative_link_path()` writes the link to it. `storage.py`: whole-file writes and the resume state. `summary.py`: what a run prints when it ends.

@@ -29,6 +29,11 @@ from requests.adapters import HTTPAdapter  # noqa: F401
 from urllib3.exceptions import InvalidHeader, MaxRetryError  # noqa: F401
 from urllib3.util.retry import Retry  # noqa: F401
 
+from wayback_archive.address import (
+    _DOT_SEGMENT,  # noqa: F401
+    _remove_dot_segments,  # noqa: F401
+    urlparse,
+)
 from wayback_archive.base import (
     SettingsError,
     _ArchiveSession,  # noqa: F401
@@ -54,10 +59,7 @@ from wayback_archive.terminal import (
     print,
 )
 from wayback_archive.urls import (
-    _DOT_SEGMENT,  # noqa: F401
     _host_matches,
-    _remove_dot_segments,  # noqa: F401
-    urlparse,
 )
 
 
@@ -147,7 +149,7 @@ class WaybackDownloader(PageRewriter, Summary):
         if urlparse(named)[2:5] != (parsed.path or "/", parsed.params, parsed.query):
             # The page keeps the name index.html. The home page of the new host is another
             # page, and _own_name now gives it another name.
-            self._names[self._tracking_key(named)] = "start page"
+            self._names[self._name_key(self._tracking_key(named))] = "start page"
         return named
 
     # Every date was looked at, so another one is no advice.
@@ -735,7 +737,7 @@ class WaybackDownloader(PageRewriter, Summary):
             self.original_timestamp, self.original_datetime = start_date
             if start_file:
                 self._start_page = start_file[0]
-                self._names[start_file[0]] = start_file[1]
+                self._names[self._name_key(start_file[0])] = start_file[1]
 
         self._progress(f"\n{'=' * 70}")
         self._progress("Wayback-Archive Downloader")
@@ -786,8 +788,8 @@ class WaybackDownloader(PageRewriter, Summary):
                 if url == start_url and state:
                     # Asked for as the first run did: a redirect moves the crawl again.
                     known = str(self._start_file())
-                    if known in self._names:
-                        start_file = known, self._names.pop(known)
+                    if (key := self._name_key(known)) in self._names:
+                        start_file = known, self._names.pop(key)
                     self._start_page = None
                     self.config.base_url = self._scope_url = start_url
                     self.config.domain = urlparse(start_url).netloc
@@ -987,7 +989,7 @@ class WaybackDownloader(PageRewriter, Summary):
                     while len(bucket) > size:
                         bucket.pop()
                 if url == start_url:
-                    self._names.pop(self._start_page or "", None)
+                    self._names.pop(self._name_key(self._start_page or ""), None)
                     self._start_page = None
                     start_failed()
             requeue_refused()

@@ -63,7 +63,7 @@ Each URL is stored at its path under the output directory, and every link in the
 - A very long name keeps its first part and its extension, with `~` and 8 characters of a hash in between, so two long names with the same beginning stay apart.
 - `.` and `..` segments are resolved the way a web server does, so no URL can write outside the output directory.
 - Two different addresses get two files. When the rules above give both the same name, the first one found keeps it and the other gets `~` and 8 characters of a hash: `/story` is `story.html`, and a separate `/story.html` is then `story~<hash>.html`. The same holds for `/a%3Fb.png` and `/a_b.png`, and for a folder of the site that is called like a CDN host.
-- Names keep their case. Two URLs that differ only in case (`/Photo.jpg`, `/photo.jpg`) are one file on a disk that does not tell them apart (the macOS and Windows defaults), and the one saved last wins. On macOS the same is true for two ways of writing an accented letter. `/a//b` and `/a/b` are read as one address.
+- Names keep their case. Two URLs that differ only in case (`/Photo.jpg`, `/photo.jpg`) are one file on many disks (the macOS and Windows defaults), so on every system the second one gets `~` and a hash, as above. The same holds for two ways of writing an accented letter. `/a//b` and `/a/b` are read as one address.
 
 ## Project structure
 

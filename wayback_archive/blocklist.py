@@ -3,7 +3,8 @@
 import posixpath
 import re
 
-from wayback_archive.urls import UrlRules, _host_matches, urlparse
+from wayback_archive.address import urlparse
+from wayback_archive.urls import UrlRules, _host_matches
 
 
 class Blocklist(UrlRules):

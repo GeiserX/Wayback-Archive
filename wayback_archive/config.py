@@ -207,7 +207,8 @@ class Config:
         addresses = {url}
         scheme, separator, rest = url.partition("://")
         site = (self.domain or "").lower().removeprefix("www.")
-        if site and re.match(re.escape(site) + r"(?:[/?#]|$)", rest.lower().removeprefix("www.")):
+        port = {"http": "(?::80)?", "https": "(?::443)?"}.get(scheme.lower(), "")
+        if site and re.match(re.escape(site) + port + r"(?:[/?#]|$)", rest.lower().removeprefix("www.")):
             bare = rest[4:] if rest.lower().startswith("www.") else rest
             addresses |= {scheme + separator + bare, scheme + separator + "www." + bare}
         spellings = set(addresses)

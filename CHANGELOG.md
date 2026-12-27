@@ -37,7 +37,7 @@ All notable changes to this project are listed here. The format follows
 
 - **New file names.** Links in pages and stylesheets follow them.
   - An address without a known file type gets one. A page gets `.html`: `/release/2.0` is `release/2.0.html`, `/old.php3` is `old.php3.html`, and a wiki page about a file is `wiki/File_Cat.jpg.html`. A stylesheet gets `.css`, and a picture gets its own type: `/logo` is `logo.png`.
-  - Two addresses with the same name get two files. The first keeps the name and the other gets `~` and 8 characters: `/story` is `story.html`, and a separate `/story.html` is `story~<hash>.html`. Names that differ only in letter case are still one file on most macOS and Windows disks. On macOS so are two ways of writing an accent.
+  - Two addresses with the same name get two files. The first keeps the name and the other gets `~` and 8 characters: `/story` is `story.html`, and a separate `/story.html` is `story~<hash>.html`. The same holds for names that differ only in letter case, or in the way an accent is written, which are one file on most macOS and Windows disks.
   - A name that starts with a dot gets `_` before it: `.a.png` is `_.a.png`. The dot used to be replaced.
   - The session numbers of phpBB (`sid`) are ignored, so each file is saved once.
   - The list of known file types is part of the tool, so the names are the same on every machine.

@@ -10,7 +10,8 @@ from itertools import islice
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urlencode
 
-from wayback_archive.urls import UrlRules, _host_matches, urlparse
+from wayback_archive.address import urlparse
+from wayback_archive.urls import UrlRules, _host_matches
 
 
 class UnsafeOutputPathError(ValueError):
@@ -222,15 +223,21 @@ class OutputPaths(UrlRules):
             # The download loop will refuse this URL as well; nothing to note.
             pass
 
+    def _name_key(self, file: Path | str) -> str:
+        """The key of a file in _names: Photo.jpg and photo.jpg are one file on many disks."""
+        root = len(str(Path(self.config.output_dir)))
+        return str(file)[:root] + _fold_name(str(file)[root:])
+
     def _own_name(self, file: Path, address: str) -> Path:
         """The file for an address: this one, unless another address had it first.
 
         /story and /story.html, or /a%3Fb.png and /a_b.png, get the same name
-        from the rules above. The first one keeps it and the other gets a hash.
+        from the rules above, and /A.png has that of /a.png on many disks. The
+        first one keeps it and the other gets a hash.
         """
         stem, extension = posixpath.splitext(file.name)
         digest = hashlib.sha1(address.encode("utf-8", "surrogatepass"))
-        while self._names.setdefault(str(file), address) != address:
+        while self._names.setdefault(self._name_key(file), address) != address:
             file = file.with_name(f"{stem}~{digest.hexdigest()[:8]}{extension}")
             digest.update(b"~")  # that name can be taken too: a site may have such a file
         return file
@@ -340,8 +347,11 @@ class OutputPaths(UrlRules):
         real = os.path.realpath(path)
         if not real.startswith(root + os.sep):
             raise UnsafeOutputPathError(f"refusing to write outside output directory: {path}")
-        # Only a link leads there: no name that we make starts with a dot.
-        if any(part.startswith(".") for part in real[len(root) + 1 :].split(os.sep)[:-1]):
+        # Only a link leads there: no other name that we make starts with a dot.
+        if any(
+            part.startswith(".") and _fold_name(part) != ".well-known"
+            for part in real[len(root) + 1 :].split(os.sep)[:-1]
+        ):
             raise UnsafeOutputPathError(f"refusing to write into a hidden folder: {path}")
 
     @staticmethod
@@ -459,15 +469,15 @@ class OutputPaths(UrlRules):
 
         # <link rel="stylesheet" href="#"> is a mistake in a template: it must
         # not rename the page at that address.
-        if (
-            kind in self.EXTENSION_FOR_KIND
-            and str(self._resolve_output_path(path + ".html")) in self.config.visited_urls
-        ):
+        if kind in self.EXTENSION_FOR_KIND and self._is_saved_page(path):
             kind = "page"
 
         # A path with no extension is treated as a page unless the reference
         # said otherwise.
         return self._place_in_output(path, kind, self.DEFAULT_EXTENSION, address, self._names_wiki_page(parsed.path))
+
+    def _is_saved_page(self, path: str) -> bool:
+        return str(self._resolve_output_path(path + ".html")) in self.config.visited_urls
 
     def _cdn_path(self, parsed, kind: str | None) -> tuple[str, str | None, str, str]:
         """Where a CDN file goes, for _place_in_output: always inside the folder named after its host.
@@ -554,7 +564,12 @@ class OutputPaths(UrlRules):
         # The path does not tell which it is; the first reference did, and
         # _place_in_output remembers it under the name chosen here.
         known = self._path_kinds.get(as_page) or kind or self._path_kinds.get(as_file)
-        return as_file if known in self.EXTENSION_FOR_KIND else as_page
+        if known not in self.EXTENSION_FOR_KIND:
+            return as_page
+        if kind in self.EXTENSION_FOR_KIND and as_page != as_file and not self._is_saved_page(as_page):
+            # A page can link this very address later, and must not rename the file.
+            self._path_kinds.setdefault(as_page, known)
+        return as_file
 
     @staticmethod
     def _suffixed(path: str, pairs: list[tuple[str, str]], ignored: frozenset[str], params: str) -> str:
