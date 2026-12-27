@@ -17,7 +17,7 @@ description: "See how the crawler discovers assets, tries other timestamps after
 
 ## Where requests go
 
-Every file is requested from the Wayback Machine (`web.archive.org`). The tool never fetches the archived site's own domain, or any other host, from the live Internet: the domain may belong to someone else today, and what it serves now is not the archive. Redirects are checked one by one: one that points at any host other than `archive.org` and its subdomains is not followed, and the file counts as failed.
+Every file is requested from the Wayback Machine (`web.archive.org`). The tool never fetches the archived site's own domain, or any other host, from the live Internet: the domain may belong to someone else today, and what it serves now is not the archive. Redirects are checked one by one: one that points at any host other than `archive.org` and its subdomains, or at a page there that is not a capture, is not followed, and the file counts as failed.
 
 When the Wayback Machine throttles (HTTP 429) or is briefly down (its own 502, 503 or 504), the request is retried up to five times, waiting 0, 2, 4, 8 and 16 seconds plus up to a second of jitter, or as long as a `Retry-After` header asks, up to 120 seconds. An answer slower than the timeout, or cut off halfway, is retried twice. An archived error capture (one that carries a `memento-datetime` header) is never retried: it is the page as it was captured. A file still refused after the retries, at its own timestamp or at a fallback one, counts toward the stop after 5 refusals in a row. With `REQUEST_DELAY` set (see [Configuration](configuration.md)), the tool also waits that many seconds, give or take 20%, before every Wayback request.
 

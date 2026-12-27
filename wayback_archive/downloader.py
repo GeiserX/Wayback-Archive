@@ -544,10 +544,8 @@ class WaybackDownloader:
         if (
             parsed.scheme in ("http", "https")
             and "@" not in parsed.netloc
-            and (
-                parsed.hostname == "web.archive.org"
-                or (parsed.hostname == "archive.org" and parsed.path.startswith("/web/"))
-            )
+            and parsed.hostname in self.WAYBACK_HOSTS
+            and parsed.path.startswith("/web/")
         ):
             return url
 
@@ -1412,7 +1410,7 @@ class WaybackDownloader:
         reason = getattr(reason, "reason", reason)
         return "unavailable" if isinstance(reason, ReadTimeoutError) else "connection"
 
-    # Hosts a Wayback request may end on after its redirects.
+    # Hosts a Wayback request may go through and end on.
     WAYBACK_HOSTS = ("web.archive.org", "archive.org")
     # As many redirects as requests follows by default.
     MAX_REDIRECTS = 30
@@ -1432,8 +1430,8 @@ class WaybackDownloader:
 
     def _wayback_get(self, url: str, **kwargs):
         """GET from the Wayback Machine, paced, with the body read under the
-        size cap. Redirects are followed here, one by one, so that a URL on
-        another host is never asked: it raises _RejectedResponse instead.
+        size cap. Redirects are followed here, one by one, so that a URL that
+        is no capture is never asked: it raises _RejectedResponse instead.
 
         A body cut half-way is asked for again: the retries of the session end
         once the headers have come."""
@@ -1468,19 +1466,32 @@ class WaybackDownloader:
         raise requests.exceptions.TooManyRedirects(f"more than {self.MAX_REDIRECTS} redirects")
 
     def _require_wayback(self, url: str, response) -> None:
-        """Raise _RejectedResponse, closing the response, unless url is on Wayback."""
-        if not (url.lower().startswith(("http://", "https://")) and _host_matches(url, self.WAYBACK_HOSTS)):
+        """Raise _RejectedResponse, closing the response, unless url is a capture
+        or an index lookup on Wayback. Its other pages act (/save/) or answer
+        with a notice that is not the archived file."""
+        if not (
+            url.lower().startswith(("http://", "https://"))
+            and _host_matches(url, self.WAYBACK_HOSTS)
+            and re.match(r"/(?:web/\d|cdx/)", urlsplit(url).path)
+        ):
             response.close()
-            print(f"         ⚠️  Wayback redirected to another host, ignored: {url[:80]}", flush=True)
+            print(f"         ⚠️  Wayback redirected to a page that is no capture, ignored: {url[:80]}", flush=True)
             raise _RejectedResponse(url)
 
     def _redirect_target(self, response) -> str | None:
-        """The absolute URL a 3xx answer points at, None for any other answer.
-        A test double, not a real requests.Response, redirects nowhere."""
+        """The absolute URL a 3xx answer points at, None for any other answer and
+        for an empty Location, which would name the same URL again. The archived
+        site wrote part of it, so its dot segments are resolved as in a link: first
+        inside the archived URL, then in the whole. A test double, not a real requests.Response, redirects nowhere."""
         if not isinstance(response, requests.Response):
             return None
         location = requests.Session.get_redirect_target(self.session, response)
-        return None if location is None else urljoin(response.url, location)
+        if not location or not location.strip():
+            return None
+        capture = re.match(r"(?:(?:https?:)?//[^/]+)?/web/\d+(?:[a-z]+_)?/(?=https?://)", location, re.IGNORECASE)
+        if capture:
+            location = capture.group() + _remove_dot_segments(location[capture.end() :])
+        return _remove_dot_segments(urljoin(response.url, location))
 
     @staticmethod
     def _drop_body(response) -> None:

@@ -117,9 +117,50 @@ class TestEachHopIsChecked:
         assert len(archive.seen) == 2
 
     def test_query_parameters_go_to_the_first_url_only(self, archive, dl):
-        archive.answer = lambda path: (302, {"Location": "/two"}, b"") if path.startswith("/one") else (200, {}, b"")
-        dl._wayback_get(ARCHIVE + "/one", params={"url": "x"}, timeout=5)
-        assert [path for _, path in archive.seen] == ["/one?url=x", "/two"]
+        archive.answer = lambda path: (
+            (302, {"Location": "/cdx/2"}, b"") if path.startswith("/cdx/1") else (200, {}, b"")
+        )
+        dl._wayback_get(ARCHIVE + "/cdx/1", params={"url": "x"}, timeout=5)
+        assert [path for _, path in archive.seen] == ["/cdx/1?url=x", "/cdx/2"]
+
+    PREFIX = "/web/2019im_/http://example.com/"
+
+    @pytest.mark.parametrize(
+        "location",
+        [
+            ARCHIVE + "/save/http://other.example/",
+            "https://archive.org/offline.html",
+            "/",
+            "/web/http://example.com/final.png",
+            "/web/2019im_/http:/example.com/../../../../save/http://other.example/",
+            "/web/2019im_/http:/example.com/%2e%2e/%2E%2E/.%2e/%2e./save/http://other.example/",
+        ],
+    )
+    def test_a_page_that_is_no_capture_is_never_asked(self, archive, dl, location):
+        archive.answer = _redirecting(location)
+        assert dl.download_file("http://example.com/a.png") is None
+        assert len(archive.seen) == 1
+
+    @pytest.mark.parametrize("dots", ["../" * 7, "%2e%2E/" * 7, "x/../" + ".%2e/" * 7])
+    @pytest.mark.parametrize("start", ["", ARCHIVE, "//web.archive.org"])
+    def test_dots_stay_inside_the_archived_url(self, archive, dl, start, dots):
+        archive.answer = _redirecting(start + self.PREFIX + dots + "save/http://other.example/")
+        assert dl.download_file("http://example.com/a.png") == b"PNG"
+        assert [path for _, path in archive.seen][1:] == [self.PREFIX + "save/http://other.example/"]
+
+    @pytest.mark.parametrize("location", ["", "  "])
+    def test_an_empty_location_is_no_redirect(self, archive, dl, location):
+        archive.answer = _redirecting(location)
+        dl.download_file("http://example.com/a.png")
+        assert len(archive.seen) == 1
+
+    @pytest.mark.parametrize("host", ["web.archive.org", "archive.org"])
+    def test_only_a_capture_url_is_asked_as_it_stands(self, dl, host):
+        """A start page that is itself a capture of web.archive.org makes its links internal."""
+        convert = dl._convert_to_wayback_url_with_timestamp
+        assert convert(f"https://{host}/web/2019/http://a.example/") == f"https://{host}/web/2019/http://a.example/"
+        saving = f"https://{host}/save/http://a.example/"
+        assert convert(saving) == f"{ARCHIVE}/web/20200101000000/{saving}"
 
     def test_a_redirect_loop_ends(self, archive, dl):
         archive.answer = _redirecting(START)
