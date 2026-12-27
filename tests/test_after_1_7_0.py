@@ -1,13 +1,14 @@
 """Short dates, a kill between the links and the progress, and a failed list that could not be written."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
 
 from tests.fake_wayback import ORIGIN, STATE_FILE, TS, Crawl, make, page, symlink
 from tests.test_external_assets import OTHERS, OWN, B, check, snapshot
+from tests.test_output_folder import no_root, unix
 from wayback_archive.config import Config
 from wayback_archive.downloader import WaybackDownloader
 from wayback_archive.summary import _day
@@ -35,10 +36,16 @@ class TestShortDates:
         dl = make({}, out, ts=stamp)[0]
         assert dl.original_datetime == datetime.strptime(end, "%Y%m%d%H%M%S")
 
-    @pytest.mark.parametrize("stamp", ["2", "201513", "20150230", "99999999999999"])
+    @pytest.mark.parametrize("stamp", ["2", "20151", "2015089", "201513", "20150230", "99999999999999"])
     def test_what_is_no_date_means_now(self, out, stamp):
         dl = make({}, out, ts=stamp)[0]
-        assert abs((dl.original_datetime - datetime.now()).total_seconds()) < 60
+        assert abs((dl.original_datetime - datetime.now(timezone.utc).replace(tzinfo=None)).total_seconds()) < 60
+
+    def test_a_date_that_is_too_long_can_be_repeated(self, out):
+        site = {ORIGIN + "/": page("x")}
+        Crawl(site, out, ts=TS + "9")
+        run = Crawl(site, out, ts=TS + "9")
+        assert not run.err and not run.urls and "is complete" in run.out
 
     def test_only_the_known_part_is_shown(self):
         days = [_day(stamp) for stamp in ("2015", "201508", "20150810", "2015081012", "20150810123456", "201513", "")]
@@ -141,6 +148,21 @@ class TestFailedList:
         Crawl(self.MANY, out)
         assert "All failed URLs" not in Crawl(self.MANY, out).out
         (out / FAILURES).write_text("old\n")
+        assert Crawl(self.MANY, out)[FAILURES].splitlines() == self.URLS
+
+    def test_a_repeat_removes_an_old_list(self, out):
+        site = {ORIGIN + "/": page('<img src="/gone.png">')}
+        Crawl(site, out)
+        (out / FAILURES).write_text("old\n")
+        Crawl(site, out)
+        assert not (out / FAILURES).exists()
+
+    @no_root
+    @unix
+    def test_a_list_that_cannot_be_read_is_replaced(self, out):
+        Crawl(self.MANY, out)
+        (out / FAILURES).write_text("old\n")
+        (out / FAILURES).chmod(0)
         assert Crawl(self.MANY, out)[FAILURES].splitlines() == self.URLS
 
     def test_few_failures_need_none(self, out):

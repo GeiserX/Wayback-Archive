@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -8,7 +8,7 @@ from tests.fake_wayback import Crawl, make, page
 @pytest.mark.parametrize("ts", ["00010101", "99991231235959"])
 def test_impossible_dates_become_possible_ones(tmp_path, ts):
     dl, _ = make({}, tmp_path, ts=ts)
-    assert datetime(1996, 1, 1) <= dl.original_datetime <= datetime.now()
+    assert datetime(1996, 1, 1) <= dl.original_datetime <= datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 @pytest.mark.parametrize("reverse", [False, True])

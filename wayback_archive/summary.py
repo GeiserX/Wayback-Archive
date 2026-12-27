@@ -4,6 +4,7 @@ import os
 import time
 from collections.abc import Iterable
 from datetime import datetime
+from pathlib import Path
 
 from wayback_archive.config import Config
 from wayback_archive.paths import UnsafeOutputPathError
@@ -199,18 +200,23 @@ class Summary(Storage):
             print(f"  ... and {len(urls) - len(shown)} more", flush=True)
         self._keep_failed_list(urls)
 
+    @staticmethod
+    def _has_text(path: Path, text: bytes) -> bool:
+        try:
+            return path.read_bytes() == text
+        except OSError:
+            return False
+
     def _keep_failed_list(self, urls: Iterable[str], again: bool = False) -> None:
         """Write the file with all failed addresses when they are many, or remove it.
-        again: only when the run that finished the copy could not write it."""
+        again: only when the run that finished the copy could not do that."""
         urls = list(urls)
         text = "".join(_visible(url) + "\n" for url in urls).encode("utf-8", "replace")
         path = self._state_path().with_name(self.FAILED_FILE)
         many = len(urls) > self.MAX_FAILED_URLS_SHOWN
-        if again and not many:
-            return
         try:
             self._require_inside_output(path)
-            if again and path.is_file() and path.read_bytes() == text:
+            if again and many and self._has_text(path, text):
                 return
             if many:
                 self._write_file(path, text)

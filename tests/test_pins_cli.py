@@ -3,7 +3,7 @@ import json
 import runpy
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -110,7 +110,7 @@ def test_explicit_replay_ports():
 
 def test_short_timestamp():
     downloader = WaybackDownloader(Config(wayback_url=f"https://web.archive.org/web/2/{ORIGIN}/"))
-    assert abs((downloader.original_datetime - datetime.now()).total_seconds()) < 60
+    assert abs((downloader.original_datetime - datetime.now(timezone.utc).replace(tzinfo=None)).total_seconds()) < 60
 
 
 def test_import_without_optional_modules():

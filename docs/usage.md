@@ -25,7 +25,7 @@ To see which dates exist, open `https://web.archive.org/web/*/example.com` in a 
 wayback-archive "https://web.archive.org/web/20051231235226/http://www.python.org/" -o python_2005
 ```
 
-Such an address has its date in it, so leave `--timestamp` out. A short date such as `/web/2005/` works too. The archive then gives the last capture of that year, month or day, while `--timestamp 2005` takes the one closest to January 1.
+Such an address has its date in it, so leave `--timestamp` out. A short date such as `/web/2005/` works too. The archive then gives the capture closest to the end of that year, month or day, while `--timestamp 2005` takes the one closest to January 1.
 
 ## Limit the crawl
 
@@ -112,7 +112,7 @@ A repeat continues an unfinished copy and leaves a finished one alone. For a new
 
 `--quiet` prints only problems, each with its address, and the summary. The last lines then have the time too, also after an error during a run or when the copy was finished already.
 
-If more than 50 files fail, the summary shows the first 50, and `.wayback-archive-failed.txt` in the folder has all of them. If that file could not be written, repeat the command when the folder is writable again.
+If more than 50 files fail, the summary shows the first 50, and `.wayback-archive-failed.txt` in the folder has all of them. If that file could not be written, repeat the command with `--no-fresh` when the folder is writable again.
 
 ## Settings without flags
 

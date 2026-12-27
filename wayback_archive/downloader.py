@@ -600,7 +600,7 @@ class WaybackDownloader(PageRewriter, Summary):
             f"The copy of {self._start_url} in {self.config.output_dir} is "
             + f"{self._finished_title(len(state['failed'])) or 'complete'}. "
             + (f"It was captured on {captured}. " if (captured := self._captured()) else "")
-            + "Nothing was downloaded or changed. Use --fresh to download it again.",
+            + "Nothing was downloaded. Use --fresh to download it again.",
             flush=True,
         )
         for line in [

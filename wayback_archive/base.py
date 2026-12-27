@@ -8,7 +8,7 @@ import time
 import urllib.parse
 from array import array
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from time import sleep as _sleep
 from urllib.parse import unquote
 
@@ -22,6 +22,11 @@ from wayback_archive import __version__
 from wayback_archive.address import _remove_dot_segments, urlparse
 from wayback_archive.config import WAYBACK_URL, Config
 from wayback_archive.terminal import print
+
+
+def _utc_now() -> datetime:
+    """Now, in the time that the archive counts in."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class SettingsError(RuntimeError):
@@ -265,6 +270,7 @@ class DownloaderBase:
         match = WAYBACK_URL.match(address)
         if match:
             timestamp, url = match.groups()
+            timestamp = timestamp[:14]  # a date has no more
             # Wayback accepts "HTTPS://Host" and "https:/host" (a browser or a
             # proxy collapsed the double slash); read both as the site URL.
             scheme = re.match(r"(https?):/+", url, re.IGNORECASE)
@@ -332,9 +338,7 @@ class DownloaderBase:
         if timestamp is None:
             # download() looks a capture up, after checking for an unfinished run.
             self.original_timestamp = ""
-            self.original_datetime = (
-                Config.capture_date(self.config.timestamp) if self.config.timestamp else datetime.now()
-            )
+            self.original_datetime = Config.capture_date(self.config.timestamp) if self.config.timestamp else _utc_now()
             return
         if self.config.timestamp:
             raise ValueError("This Wayback address already has a date in it. Leave out --timestamp.")
@@ -348,23 +352,22 @@ class DownloaderBase:
         except ValueError:
             # Not a date (/web/2/, /web/99999999999999/): Wayback serves
             # the latest capture, so search around now.
-            self.original_datetime = datetime.now()
+            self.original_datetime = _utc_now()
 
     @staticmethod
     def _period_end(timestamp: str) -> datetime:
         """The last second of a year, month, day, hour or minute. ValueError when it is no date."""
-        if len(timestamp) < 4:
+        if len(timestamp) not in range(4, 15, 2):
             raise ValueError(timestamp)
-        padded = timestamp[:14] + "99991231235959"[len(timestamp[:14]) :]
+        padded = timestamp + "99991231235959"[len(timestamp) :]
         if len(timestamp) < 8:
-            last = calendar.monthrange(int(padded[:4]), int(padded[4:6]))[1]
-            padded = f"{padded[:6]}{min(int(padded[6:8]), last):02}{padded[8:]}"
+            padded = f"{padded[:6]}{calendar.monthrange(int(padded[:4]), int(padded[4:6]))[1]}235959"
         return datetime.strptime(padded, "%Y%m%d%H%M%S")
 
     @staticmethod
     def _in_archive_time(when: datetime) -> datetime:
         """The nearest date that can have captures, so that days can be added to it."""
-        return min(datetime.now(), max(datetime(1996, 1, 1), when))
+        return min(_utc_now(), max(datetime(1996, 1, 1), when))
 
     @staticmethod
     def _site_host(netloc: str) -> str:
