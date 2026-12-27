@@ -28,8 +28,10 @@ Wayback-Archive needs Python 3.10 or newer. On Python 3.9, pip skips 1.5.0 and f
 ## Port already in use
 
 ```bash
-python3 -m http.server 8080  # Use a different port
+python3 -m http.server 8080 -d my_website  # Use a different port
 ```
+
+Run it from outside the copy. [Usage](usage.md#treat-the-copy-as-untrusted) says why.
 
 ## Font loading issues
 

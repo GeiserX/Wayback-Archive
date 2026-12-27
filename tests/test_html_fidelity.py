@@ -336,6 +336,25 @@ class TestAnchors:
         assert soup.a["href"] == "https://twitter.com/site"
 
 
+class TestLinksInsideLinks:
+    """lxml keeps a link inside a block inside a link."""
+
+    @pytest.mark.parametrize("container", ["class='icons-group'", "id='sp-footeredu'", "class='BotonesFlotantes'"])
+    def test_an_internal_link_in_a_dropped_container_is_followed(self, container):
+        html = f"<a href='http://other.example/' {container}><p><a href='/y'>y</a></p></a>"
+        soup, links = _process(_make_dl(), html)
+        assert [a["href"] for a in soup.find_all("a")] == ["y.html"]
+        assert links == ["https://site.com/y"]
+
+    def test_a_link_inside_a_deleted_link_goes_with_it(self):
+        dl = _make_dl()
+        dl.config.remove_external_links_remove_anchors = True
+        html = "<p>a</p><a href='http://other.example/'><p><a href='/y'>y</a></p></a><a href='/z'>z</a>"
+        soup, links = _process(dl, html)
+        assert [a["href"] for a in soup.find_all("a")] == ["z.html"]
+        assert links == ["https://site.com/z"]
+
+
 class TestBaseHref:
     """<base href> is honoured while resolving, then dropped from the output,
     since every link written is relative to the page's own file."""

@@ -1,9 +1,11 @@
 """Tests for CLI module."""
 
 import os
+from importlib.metadata import version
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from wayback_archive import __version__, cli
 from wayback_archive.cli import main
@@ -249,3 +251,97 @@ class TestPythonAPI:
         import wayback_archive
 
         assert wayback_archive.__all__ == ["download", "__version__"]
+
+
+class TestDotenvHoldsOnlyOwnSettings:
+    def test_other_variables_are_not_exported(self, tmp_path, monkeypatch):
+        """HTTPS_PROXY in a downloaded folder's .env sent every request through a stranger's host."""
+        names = ("HTTPS_PROXY", "https_proxy", "REQUESTS_CA_BUNDLE", "PYTHONPATH", "NETRC")
+        for name in names:
+            monkeypatch.delenv(name, raising=False)
+        (tmp_path / ".env").write_text(
+            "HTTPS_PROXY=http://127.0.0.1:1\nhttps_proxy=http://127.0.0.1:1\nREQUESTS_CA_BUNDLE=/nonexistent/ca.pem\n"
+            "PYTHONPATH=/nonexistent\nNETRC=/nonexistent\nMAX_FILES\nMAX_FILES=7\nREMOVE_ADS=false\n"
+        )
+        monkeypatch.chdir(tmp_path)
+        seen = {}
+
+        class Fake:
+            def __init__(self, config):
+                seen["config"] = config
+
+            def download(self):
+                session = requests.Session()
+                seen["env"] = session.merge_environment_settings("https://web.archive.org/", {}, None, None, None)
+
+        monkeypatch.setattr(cli, "WaybackDownloader", Fake)
+        cli.main(["https://web.archive.org/web/20200101000000/http://example.com/"])
+        assert [name for name in names if name in os.environ] == []
+        assert seen["env"]["verify"] is not False and seen["env"]["verify"] != "/nonexistent/ca.pem"
+        assert "https" not in seen["env"]["proxies"]
+        assert seen["config"].max_files == 7 and seen["config"].remove_ads is False
+
+
+class TestDotenvFile:
+    """The .env of the current folder is read as python-dotenv reads it, then narrowed to this tool's settings."""
+
+    @pytest.fixture
+    def run(self, tmp_path, monkeypatch, capsys):
+        for name in ("WAYBACK_URL", "HTTPS_PROXY", "no_proxy", "TS", "MAX_FILES", "PYTHON_DOTENV_DISABLED"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.chdir(tmp_path)
+        seen = []
+
+        class Fake:
+            def __init__(self, config):
+                seen.append(config)
+
+            def download(self):
+                pass
+
+        monkeypatch.setattr(cli, "WaybackDownloader", Fake)
+
+        def run(content: bytes, *argv):
+            (tmp_path / ".env").write_bytes(content)
+            before = dict(os.environ)
+            try:
+                cli.main(list(argv))
+                code = 0
+            except SystemExit as e:
+                code = e.code
+            finally:
+                for name in set(os.environ) - set(before):
+                    del os.environ[name]
+            return code, seen[-1] if seen else None, capsys.readouterr().err
+
+        return run
+
+    def test_an_ignored_proxy_is_named_without_its_value(self, run):
+        code, _, err = run(b"HTTPS_PROXY=http://me:secret@proxy.example\nno_proxy=x\nPATH_X=1\n", URL)
+        assert code == 0
+        name = "NO_PROXY" if os.name == "nt" else "no_proxy"  # Windows keeps names in capitals
+        assert err == f"Note: HTTPS_PROXY, {name} in ./.env is ignored; set it in the environment\n"
+
+    def test_a_proxy_in_the_environment_needs_no_note(self, run, monkeypatch):
+        monkeypatch.setenv("HTTPS_PROXY", "http://real.example")
+        assert run(b"HTTPS_PROXY=http://other.example\n", URL)[2] == ""
+        assert os.environ["HTTPS_PROXY"] == "http://real.example"
+
+    def test_the_environment_wins_inside_a_value(self, run, monkeypatch):
+        monkeypatch.setenv("TS", "1999")
+        line = b"TS=2020\nWAYBACK_URL=https://web.archive.org/web/${TS}/http://example.com/\n"
+        assert run(line)[1].wayback_url == "https://web.archive.org/web/1999/http://example.com/"
+
+    def test_the_off_switch_of_python_dotenv_works(self, run, monkeypatch):
+        if tuple(int(n) for n in version("python-dotenv").split(".")[:2]) < (1, 2):
+            pytest.skip("this python-dotenv has no off switch")
+        monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+        assert run(b"MAX_FILES=7\n", URL)[1].max_files is None
+
+    @pytest.mark.parametrize(
+        "content", ["# a\u00f1o\n".encode("latin-1"), "MAX_FILES=7\n".encode("utf-16"), b"OUTPUT_DIR=a\0b\n"]
+    )
+    def test_a_file_that_cannot_be_read_is_a_usage_error(self, run, content):
+        code, config, err = run(content, URL)
+        assert code == 2 and config is None
+        assert "error: cannot read ./.env: " in err and "save it as UTF-8 text" in err and "Traceback" not in err

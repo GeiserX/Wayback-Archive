@@ -30,9 +30,12 @@ class TestSanitizeOutputRelpath:
             ("a/b/c.png", "a/b/c.png"),
             ("/a/b/c.png", "a/b/c.png"),
             ("a//b.png", "a/b.png"),
-            (".htaccess", ".htaccess"),
             ("img name.png", "img name.png"),
             ("v1.2.3/lib.js", "v1.2.3/lib.js"),
+            # A leading dot becomes "_", except in .well-known.
+            (".htaccess", "_htaccess"),
+            ("a/.b/.c.png", "a/_b/_c.png"),
+            (".well-known/x.json", ".well-known/x.json"),
             # Dot segments collapse the way a web server resolves them.
             ("a/./b.png", "a/b.png"),
             ("a/../b.png", "b.png"),

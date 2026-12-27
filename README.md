@@ -49,7 +49,7 @@ Every option is also an environment variable, so the same run can be written as:
 WAYBACK_URL="https://web.archive.org/web/20051231235226/http://www.python.org/" MAX_FILES=50 wayback-archive
 ```
 
-Use 1.5.0 or later: in 1.4.6 and earlier an archived page can make the tool fetch any host directly and save the response ([#55](https://github.com/GeiserX/Wayback-Archive/pull/55)), and `pipx upgrade wayback-archive` moves an existing install (one made with Python 3.9 needs `pipx reinstall --python python3.10 wayback-archive` instead). Needs Python 3.10 or newer (pip on 3.9 finds no release it can install); `pip install` works too, and the other install paths are in [Getting started](https://geiserx.github.io/Wayback-Archive/getting-started/). That run takes about a minute, ends with a `Download Complete!` block counting the files downloaded, failed and skipped, and opens from disk as the page above: the homepage, its stylesheet and its images are all within the first 50 files. Drop `--max-files` to fetch the whole site. On another site a short run can stop before a stylesheet that is only reached through `@import`, because the crawl fetches files in the order it finds them. Every setting is a flag, an environment variable or a line in a `.env` file, in that order of precedence; `wayback-archive --help` lists them and [Configuration](https://geiserx.github.io/Wayback-Archive/configuration/) explains each one.
+Use 1.6.1 or later: in earlier versions a crafted archived page can plant files that run a command on your computer ([changelog](https://github.com/GeiserX/Wayback-Archive/blob/main/CHANGELOG.md)). `pipx upgrade wayback-archive` moves an existing install (one made with Python 3.9 needs `pipx reinstall --python python3.10 wayback-archive` instead). Needs Python 3.10 or newer (pip on 3.9 finds no release it can install); `pip install` works too, and the other install paths are in [Getting started](https://geiserx.github.io/Wayback-Archive/getting-started/). That run takes about a minute, ends with a `Download Complete!` block counting the files downloaded, failed and skipped, and opens from disk as the page above: the homepage, its stylesheet and its images are all within the first 50 files. Drop `--max-files` to fetch the whole site. On another site a short run can stop before a stylesheet that is only reached through `@import`, because the crawl fetches files in the order it finds them. Every setting is a flag, an environment variable or a line in a `.env` file, in that order of precedence; `wayback-archive --help` lists them and [Configuration](https://geiserx.github.io/Wayback-Archive/configuration/) explains each one.
 
 ### Run with Docker
 
@@ -58,7 +58,7 @@ Save the same 50-file copy in `output` without installing Python. See [Getting s
 ```bash
 mkdir -p output
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/output:/output" \
-  drumsergio/wayback-archive:1.6 \
+  drumsergio/wayback-archive:1.6.1 \
   "https://web.archive.org/web/20051231235226/http://www.python.org/" --max-files 50
 ```
 

@@ -74,12 +74,22 @@ wayback-archive
 
 ## Preview the result
 
-The copy lands in the `OUTPUT_DIR` folder, `./my_website` in the examples above (`./output` when `OUTPUT_DIR` is unset). It opens straight from disk: `open my_website/index.html` on macOS, `xdg-open my_website/index.html` on Linux, `start my_website\index.html` on Windows. A browser that blocks scripts on `file://` pages can use a local server instead:
+The copy lands in the `OUTPUT_DIR` folder, `./my_website` in the examples above (`./output` when `OUTPUT_DIR` is unset). It opens straight from disk: `open my_website/index.html` on macOS, `xdg-open my_website/index.html` on Linux, `start my_website\index.html` on Windows. A browser that blocks scripts on `file://` pages can use a local server instead. Start it from the folder that holds `my_website`, not from inside the copy:
 
 ```bash
-cd my_website && python3 -m http.server 8000
+python3 -m http.server 8000 -d my_website
 # Open http://localhost:8000
 ```
+
+### Treat the copy as untrusted
+
+The files in a copy are what the archived site served, and some of them can be programs. If you do not trust the site:
+
+- Do not start Python with `-m` from inside the copy. Python looks in the current folder first, so it would run a file such as `http.py` that came with the site. This is also true for `python -m wayback_archive`: run `wayback-archive` there instead.
+- Do not run build tools or package managers in the copy. They run what files such as `package.json` or `Makefile` tell them to.
+- To put a copy online, use a server that only sends files. Turn PHP, CGI and `.htaccess` off for that folder, or the server can run a file of the archived site.
+
+The tool renames files that start with a dot, and files called `HEAD`, for the same reason. See [How it works](how-it-works.md). Copies made with 1.6.0 or older still have them.
 
 ## Interrupting and resuming
 
@@ -93,7 +103,7 @@ Files already saved are not fetched again. The file being downloaded at the mome
 
 The same applies when a run stops early for other reasons:
 
-- **Throttling.** When the Wayback Machine refuses 5 requests in a row, the run stops, and the next one retries those 5 files before the rest of the queue.
+- **Throttling.** When the Wayback Machine refuses 5 requests in a row, the run stops, and the next one carries on with the rest of the queue and tries those 5 files last.
 - **`MAX_FILES`.** The summary says how many queued URLs were not fetched (`Stopped at MAX_FILES; 87 queued URLs not fetched`). Running again with a higher `MAX_FILES`, or without it, continues the same crawl.
 
 Every file is written to a temporary name first and renamed into place once complete, so a run killed mid-write never leaves a truncated file behind; a temporary file left by a run killed outright is removed when the next run starts.
@@ -109,9 +119,9 @@ The summary at the end lists the URLs that failed, up to 50, so what is missing 
 
 ### When the Wayback Machine refuses
 
-A request the Wayback Machine throttles (HTTP 429) or answers with its own 502, 503 or 504 is retried up to 5 times in total. The waits grow 0, 2, 4, 8 and 16 seconds, each after the first with up to a second of random jitter added. When the answer carries a `Retry-After` header, the tool waits that long instead, but never more than 120 seconds. An answer slower than the timeout is retried twice; a connection that cannot be opened at all is not retried. A 429 or 5xx that is an archived capture (it carries a `memento-datetime` header) is the page as it was captured and is never retried. With `REQUEST_DELAY` set, the tool also waits that many seconds, give or take 20%, before every Wayback request.
+A request the Wayback Machine throttles (HTTP 429) or answers with its own 502, 503 or 504 is retried up to 5 times in total. The waits grow 0, 2, 4, 8 and 16 seconds, each after the first with up to a second of random jitter added. When the answer carries a `Retry-After` header, the tool waits that long instead, but never more than 120 seconds. An answer slower than the timeout is retried twice, and so is a file whose transfer is cut off halfway; a connection that cannot be opened at all is not retried. A 429 or 5xx that is an archived capture (it carries a `memento-datetime` header) is the page as it was captured and is never retried. With `REQUEST_DELAY` set, the tool also waits that many seconds, give or take 20%, before every Wayback request.
 
-A file still refused after its retries is refused for one of three reasons: `throttled` (a 429), `unavailable` (a 5xx, or a read timeout that outlived its retries) or `connection` (no answer). When 5 files in a row are refused, the run stops rather than keep asking. Those 5 are not counted as failed: they go back to the front of the queue, the progress is saved, and the next run fetches them first. The summary is titled `Download stopped early`, and the command then exits 1 with a line such as:
+A file still refused after its retries is refused for one of three reasons: `throttled` (a 429), `unavailable` (a 5xx, or a read timeout that outlived its retries) or `connection` (no answer, or a transfer cut off every time). This also counts for the extra requests a file can need: another timestamp after a 404, a better capture in place of a bad one, and the check of the fonts a stylesheet names. When 5 files in a row are refused, the run stops rather than keep asking. Those 5 are not counted as failed: they go to the end of the queue, the progress is saved, and the next run tries them after the rest. A few captures are damaged in the archive itself and are refused every time. When 5 or more of those are all that is left, every further run ends this way, and the copy is as complete as it can get. The summary is titled `Download stopped early`, and the command then exits 1 with a line such as:
 
 ```text
 Error: Stopped: the Wayback Machine refused 5 requests in a row (last: throttled); try again later

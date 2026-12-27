@@ -5,6 +5,7 @@ import io
 import json
 import os
 from unittest.mock import patch
+from urllib.parse import unquote
 
 import pytest
 
@@ -213,9 +214,50 @@ class TestSummary:
     def test_an_archived_file_cannot_overwrite_the_state(self, tmp_path):
         out_dir = tmp_path / "out"
         pages = {SITE + "/": _page("/.wayback-archive-state.json"), SITE + "/.wayback-archive-state.json": b"{}"}
-        calls, out = _run(_make_downloader(out_dir), pages)
-        assert "Files failed: 1" in out
-        assert SITE + "/.wayback-archive-state.json" not in calls
+        _run(_make_downloader(out_dir, max_files=2), pages)
+        assert (out_dir / "_wayback-archive-state.json").read_bytes() == b"{}"
+        assert not (out_dir / WaybackDownloader.STATE_FILE).exists()
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "/.WAYBACK-ARCHIVE-STATE.JSON",
+            "/.Wayback-Archive-State.json%20",
+            "/x/../.wayback-archive-%C5%BFtate.json",  # U+017F folds to "s"
+            "/.waybac%E2%84%AA-archive-state.json",  # U+212A folds to "k"
+            "/.way%E2%80%8Cback-archive-state.json",  # HFS+ skips U+200C
+            "/.WAYBACK-ARCHIVE-STATE.JSON/x.png",  # a folder would stop every save
+            "/.wayback-archive-1.part",
+            "/a/.wayback-archive-1.PART",
+            "/.wayback-archive-1.part/x.png",
+        ],
+    )
+    def test_no_spelling_of_the_tools_own_files_is_written(self, tmp_path, name):
+        out_dir = tmp_path / "out"
+        pages = {SITE + "/": _page(name, "/p.html"), SITE + name: b"{}", SITE + "/p.html": _page()}
+        _run(_make_downloader(out_dir), pages)
+        names = {p.name for p in out_dir.rglob("*")}
+        assert "p.html" in names and not any(name.startswith(".") for name in names)
+        # Behind the rename stands a check that knows these names as they are.
+        dl = _make_downloader(out_dir)
+        assert dl._is_own_file(out_dir / unquote(name).split("../")[-1].strip("/ "))
+
+    @pytest.mark.parametrize("name", ["/wayback-archive-state.json", "/a/wayback-archive-1.part", "/x.part"])
+    def test_other_names_are_still_stored(self, tmp_path, name):
+        out_dir = tmp_path / "out"
+        calls, out = _run(_make_downloader(out_dir), {SITE + "/": _page(name), SITE + name: b"{}"})
+        assert "Files failed: 0" in out
+        assert (out_dir / name[1:]).read_bytes() == b"{}"
+
+    def test_a_resumed_queue_obeys_the_rules_of_a_link(self, tmp_path):
+        out_dir = tmp_path / "out"
+        _run(_make_downloader(out_dir, max_files=1), _site(1))
+        path = out_dir / WaybackDownloader.STATE_FILE
+        state = json.loads(path.read_text())
+        state["queue"] = [SITE + "/../../save/http://other.example/", "file:///etc/passwd", None, SITE + "/p0.html"]
+        path.write_text(json.dumps(state))
+        calls, _ = _run(_make_downloader(out_dir), _site(1))
+        assert calls == [SITE + "/save/http://other.example/", SITE + "/p0.html"]
 
 
 class TestWriteFile:
@@ -242,17 +284,25 @@ class TestWriteFile:
         _run(_make_downloader(out_dir), _site(1))
         assert not list(out_dir.rglob("*.part"))
 
+    def test_a_folder_named_like_a_partial_file_is_left_alone(self, tmp_path):
+        """1.6.0 could store one, and every later run then ended at its first line."""
+        folder = tmp_path / ".wayback-archive-1.part"
+        folder.mkdir()
+        (folder / "x.png").write_bytes(b"x")
+        _run(_make_downloader(tmp_path), _site(1))
+        assert (tmp_path / "p0.html").exists() and (folder / "x.png").exists()
+
 
 class TestRedirectedStart:
     OLD = "http://old.com"
     OLD_WAYBACK = "https://web.archive.org/web/20200101000000/http://old.com/"
     PAGE = b'<html><body><a href="/a.html">a</a></body></html>'
 
-    def _serve(self, dl, calls, interrupt_in_process=False):
+    def _serve(self, dl, calls, interrupt_in_process=False, start=OLD + "/"):
         def fake_download_file(url):
             calls.append(url)
             dl._last_failure = None
-            redirected = url == self.OLD + "/"
+            redirected = url == start
             dl._last_final_url = "https://web.archive.org/web/20200101000000/http://new.com/" if redirected else None
             return self.PAGE
 
@@ -264,20 +314,22 @@ class TestRedirectedStart:
 
             dl._process_html = interrupt
 
-    def test_interrupt_on_a_redirected_start_page_resumes_on_the_new_host(self, tmp_path):
+    @pytest.mark.parametrize("start", ["", "#top", "x/../index.html"])
+    def test_interrupt_on_a_redirected_start_page_resumes_on_the_new_host(self, tmp_path, start):
         out_dir = tmp_path / "out"
-        dl = _make_downloader(out_dir, wayback_url=self.OLD_WAYBACK)
-        self._serve(dl, [], interrupt_in_process=True)
+        wayback_url, start = self.OLD_WAYBACK + start, self.OLD + "/" + start
+        dl = _make_downloader(out_dir, wayback_url=wayback_url)
+        self._serve(dl, [], interrupt_in_process=True, start=start)
         with pytest.raises(KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
             dl.download()
         assert _state(out_dir)["domain"] == "old.com"
 
         calls = []
-        dl = _make_downloader(out_dir, wayback_url=self.OLD_WAYBACK)
-        self._serve(dl, calls)
+        dl = _make_downloader(out_dir, wayback_url=wayback_url)
+        self._serve(dl, calls, start=start)
         with contextlib.redirect_stdout(io.StringIO()):
             dl.download()
-        assert calls == [self.OLD + "/", "http://new.com/a.html"]
+        assert calls == [start, "http://new.com/a.html"]
 
 
 class TestDamagedState:

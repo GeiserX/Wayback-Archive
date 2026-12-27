@@ -5,7 +5,9 @@ description: "Reference for every CLI flag, environment variable, and .env setti
 
 # Configuration
 
-Every option can be given three ways: as a command-line flag, as an environment variable, or in a `.env` file in the directory you run the command from. When one option is set in more than one place, the flag wins over the environment variable, the environment variable wins over `.env`, and `.env` wins over the default. Only the `.env` of the current directory is read, never one in a parent directory.
+Every option can be given three ways: as a command-line flag, as an environment variable, or in a `.env` file in the directory you run the command from. When one option is set in more than one place, the flag wins over the environment variable, the environment variable wins over `.env`, and `.env` wins over the default. Only the `.env` of the current directory is read, never one in a parent directory, and only the variables listed on this page are taken from it. Set anything else, such as `HTTPS_PROXY` or `REQUESTS_CA_BUNDLE`, in the environment itself.
+
+`OUTPUT_DIR` is one of those variables. Read a `.env` that came from someone else before you run the command in its folder: it can choose where the files go, your home folder included, and which site is downloaded.
 
 ```bash
 wayback-archive "https://web.archive.org/web/20051231235226/http://www.python.org/" -o ./python --no-remove-clickable-contacts

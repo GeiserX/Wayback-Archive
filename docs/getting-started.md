@@ -58,7 +58,7 @@ xdg-open output/index.html    # Linux
 start output\index.html       # Windows
 ```
 
-A browser that blocks scripts on `file://` pages can use a local server instead: `cd output && python3 -m http.server 8000`, then open `http://localhost:8000`.
+A browser that blocks scripts on `file://` pages can use a local server instead: `python3 -m http.server 8000 -d output`, then open `http://localhost:8000`. Do not run it from inside `output`: Python would load modules that came with the site. See [Treat the copy as untrusted](usage.md#treat-the-copy-as-untrusted).
 
 ## With Docker
 
@@ -69,10 +69,10 @@ docker run --rm \
   -e WAYBACK_URL="https://web.archive.org/web/20051231235226/http://www.python.org/" \
   -e MAX_FILES=50 \
   -v "$PWD/output:/output" \
-  drumsergio/wayback-archive:1.6.0
+  drumsergio/wayback-archive:1.6.1
 ```
 
-Tags are the release version (`1.6.0`) and its minor line (`1.6`); there is no `latest`.
+Tags are the release version (`1.6.1`) and its minor line (`1.6`); there is no `latest`.
 
 The container runs as an unprivileged user (uid 1000). On Linux, create `output` before the run (Docker would create it owned by root) and add `--user "$(id -u):$(id -g)"` so the files belong to you.
 

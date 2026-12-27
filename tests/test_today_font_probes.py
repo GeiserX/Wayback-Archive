@@ -15,7 +15,6 @@ def test_font_probes(out):
     )
     assert [(u.split("com")[-1], k["timeout"]) for u, k in r.raw if u.endswith(("woff", "svg"))] == [
         ("/f.woff", 5),
-        ("/g.svg", 5),
         ("/f.woff", 15),
         ("/g.svg", 15),
     ]

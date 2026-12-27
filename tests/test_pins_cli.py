@@ -161,7 +161,7 @@ def test_refusal_queue(out):
     r = Crawl(site, out)
     assert str(r.err) == "Stopped: the Wayback Machine refused 5 requests in a row (last: throttled); try again later"
     assert "\nDownload stopped early\n" in r.out
-    assert json.loads(r[STATE_FILE])["queue"] == [f"{ORIGIN}/{i}.png" for i in range(6)]
+    assert json.loads(r[STATE_FILE])["queue"] == [f"{ORIGIN}/{i}.png" for i in (5, 0, 1, 2, 3, 4)]
 
 
 def test_ftp_domain():

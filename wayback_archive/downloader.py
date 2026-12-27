@@ -1,20 +1,25 @@
 """Core downloader module for Wayback-Archive."""
 
+import builtins
 import codecs
 import hashlib
 import mimetypes
 import os
 import posixpath
 import re
+import sys
+import traceback
+import unicodedata
 from datetime import datetime, timedelta
+from itertools import islice
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlparse
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlparse, urlsplit
 
 import requests
 from bs4 import BeautifulSoup, Comment, Tag
 from bs4.dammit import EncodingDetector
 from requests.adapters import HTTPAdapter
-from urllib3.exceptions import MaxRetryError
+from urllib3.exceptions import InvalidHeader, MaxRetryError
 from urllib3.util.retry import Retry
 
 from wayback_archive.config import Config
@@ -22,6 +27,30 @@ from wayback_archive.config import Config
 
 class UnsafeOutputPathError(ValueError):
     """Raised when a downloaded URL would be written outside OUTPUT_DIR."""
+
+
+def _visible(text: str) -> str:
+    """The text with every character a terminal would act on spelled out
+    ("\\x1b"): escape sequences, line breaks, invisible and reordering
+    characters. A URL or a header of an archived page can hold any of them.
+    """
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
+
+
+def print(message: str, file=None, end: str = "\n", flush: bool = False) -> None:
+    """The print of this module: no message can carry a control character.
+
+    It takes the place of the built-in one so that a message added later is
+    covered too. Only a line break the message starts with is kept."""
+    start = "\n" if message.startswith("\n") else ""
+    builtins.print(start + _visible(message.removeprefix("\n")), file=file, end=end, flush=flush)
+
+
+def _print_traceback() -> None:
+    """traceback.print_exc() for an error whose text may come from the archive."""
+    # Indented: a line break in the text cannot start a line of its own.
+    for line in traceback.format_exc().rstrip("\n").split("\n"):
+        print(f"  {line}", file=sys.stderr)
 
 
 def _host_matches(url: str, hosts) -> bool:
@@ -45,6 +74,55 @@ def _host_matches(url: str, hosts) -> bool:
         return False
     host = (hostname or "").lower().removesuffix(".")
     return bool(host) and any(host == h or host.endswith("." + h) for h in hosts)
+
+
+# Characters Unicode calls ignorable that are not in the category Cf. A Linux
+# folder with case folding on (ext4, f2fs) skips them in a name.
+_IGNORABLE = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8\U000e0000-\U000e0fff]"
+)
+
+
+def _fold_name(name: str) -> str:
+    """A file name reduced to what a case-insensitive disk compares.
+
+    macOS opens ".git" for ".GIT", and "state" for "\u017ftate"; HFS+ also
+    skips invisible characters such as U+200C. Compare names in this form
+    before trusting that two of them are different files.
+    """
+    if name.isascii():
+        return name.lower()
+    # The start is enough: stored names are shorter, and some Python versions
+    # normalize a long run of accents in quadratic time.
+    visible = "".join(islice((c for c in _IGNORABLE.sub("", name) if unicodedata.category(c) != "Cf"), 300))
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", visible).casefold())
+
+
+_DOT_SEGMENT = re.compile(r"(?:\.|%2e){1,2}", re.IGNORECASE)
+
+
+def _remove_dot_segments(url: str) -> str:
+    """Resolve "." and ".." in the URL's path, "%2e" spellings included (RFC
+    3986 section 5.2.4), as a browser does before it asks for the URL.
+
+    Left in, they would be resolved only after the URL is appended to
+    https://web.archive.org/web/<timestamp>/, where ".." climbs out of the
+    archived site into another site's capture or another archive.org page.
+    """
+    # Not urlparse: it cuts ";x" off the last segment, so "..;x" would read as "..".
+    parts = urlsplit(url)
+    segments = parts.path.split("/")
+    if segments[0] or not any(_DOT_SEGMENT.fullmatch(segment) for segment in segments):
+        return url
+    kept: list[str] = []
+    for segment in segments[1:]:
+        if not _DOT_SEGMENT.fullmatch(segment):
+            kept.append(segment)
+        elif kept and segment.lower().replace("%2e", ".") == "..":
+            kept.pop()
+    if _DOT_SEGMENT.fullmatch(segments[-1]):
+        kept.append("")  # "/a/.." is the folder "/"
+    return parts._replace(path="/" + "/".join(kept)).geturl()
 
 
 def _attr_text(tag: Tag, name: str) -> str:
@@ -72,7 +150,10 @@ class _PoliteRetry(Retry):
     RETRY_AFTER_STATUS_CODES = frozenset({429})
 
     def get_retry_after(self, response):
-        retry_after = super().get_retry_after(response)
+        try:
+            retry_after = super().get_retry_after(response)
+        except (InvalidHeader, ValueError, OverflowError):
+            return None  # not a number or a date: the usual waits apply
         return None if retry_after is None else min(retry_after, self.RETRY_AFTER_MAX)
 
     def increment(self, method=None, url=None, response=None, error=None, _pool=None, _stacktrace=None):
@@ -82,6 +163,22 @@ class _PoliteRetry(Retry):
         if response is not None and response.headers.get("memento-datetime"):
             raise MaxRetryError(_pool, url, "archived capture")
         return super().increment(method, url, response, error, _pool, _stacktrace)
+
+
+class _ArchiveSession(requests.Session):
+    """A session that leaves redirects to _wayback_get, and that sends no
+    login. Its other environment settings (proxies, certificates) still apply."""
+
+    def __init__(self):
+        super().__init__()
+        # requests looks a login up in ~/.netrc only when it has no auth. This
+        # one adds nothing; trust_env=False would also drop HTTPS_PROXY.
+        self.auth = lambda request: request
+
+    def get_redirect_target(self, resp):
+        # Even with allow_redirects=False, requests reads the whole body of an
+        # answer that has a target, whatever its size.
+        return None
 
 
 class WaybackDownloader:
@@ -181,32 +278,35 @@ class WaybackDownloader:
     def __init__(self, config: Config):
         """Initialize downloader with configuration."""
         self.config = config
-        self.session = requests.Session()
+        self.session = _ArchiveSession()
         self.session.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
         # Wayback throttles with 429 and is often briefly down (502, 503,
         # 504, a read timeout): wait and retry, 0, 2, 4, 8 and 16 s apart
         # plus jitter. An archived error capture (it has memento-datetime)
         # is never retried, since Wayback replays those as such.
-        self.session.mount(
-            "https://web.archive.org/",
-            HTTPAdapter(
-                max_retries=_PoliteRetry(
-                    total=5,
-                    connect=0,
-                    read=2,
-                    other=0,
-                    status_forcelist=[429, 502, 503, 504],
-                    backoff_factor=1,
-                    backoff_jitter=1,
-                    respect_retry_after_header=True,
-                    raise_on_status=False,
-                )
-            ),
+        polite = HTTPAdapter(
+            max_retries=_PoliteRetry(
+                total=5,
+                connect=0,
+                read=2,
+                other=0,
+                status_forcelist=[429, 502, 503, 504],
+                backoff_factor=1,
+                backoff_jitter=1,
+                respect_retry_after_header=True,
+                raise_on_status=False,
+            )
         )
+        for host in self.WAYBACK_HOSTS:
+            # A redirect can lead to any of these.
+            self.session.mount(f"https://{host}/", polite)
+            self.session.mount(f"http://{host}/", polite)
         # Why the last download_file call failed when Wayback refused it:
         # "throttled" (429), "unavailable" (5xx or a read timeout after the
         # retries) or "connection" (no answer); None otherwise.
         self._last_failure: str | None = None
+        # The same for the last stylesheet whose fonts were probed.
+        self._probe_refusal: str | None = None
         # Track corrupted font files (HTML error pages instead of actual fonts)
         self.corrupted_fonts: set[str] = set()
         # Font URLs already probed this run, so each is fetched at most once
@@ -456,10 +556,8 @@ class WaybackDownloader:
         if (
             parsed.scheme in ("http", "https")
             and "@" not in parsed.netloc
-            and (
-                parsed.hostname == "web.archive.org"
-                or (parsed.hostname == "archive.org" and parsed.path.startswith("/web/"))
-            )
+            and parsed.hostname in self.WAYBACK_HOSTS
+            and parsed.path.startswith("/web/")
         ):
             return url
 
@@ -509,7 +607,10 @@ class WaybackDownloader:
     # wrapper or quote, then the archive host (archive.org or any of its
     # subdomains: web., wayback., web-beta.), any scheme. Matched with
     # re.IGNORECASE: host names are case-insensitive.
-    _WAYBACK_PREFIX = r"""\s*(?:url\(\s*)?["']?\s*(?:https?://(?:[a-z-]+\.)?archive\.org(?::\d+)?)?"""
+    # The value is stripped first, and each \s* belongs to what comes before
+    # it: two that can meet split a run of spaces in every possible way, and
+    # a page full of spaces then takes minutes.
+    _WAYBACK_PREFIX = r"""(?:url\(\s*)?(?:["']\s*)?(?:https?://(?:[a-z-]+\.)?archive\.org(?::\d+)?)?"""
 
     def _extract_original_url_from_path(self, path: str) -> str | None:
         """Extract original URL from Wayback Machine path in HTML."""
@@ -517,6 +618,7 @@ class WaybackDownloader:
             return None
 
         try:
+            path = path.lstrip()
             # Handle protocol-relative URLs: //web.archive.org/web/...
             if path.startswith("//"):
                 path = "https:" + path
@@ -532,9 +634,14 @@ class WaybackDownloader:
                 extracted = extracted.rstrip(".,;:'\"")
                 # A ")" belongs to the URL when it closes a "(" inside it
                 # (File_(2).png); an unmatched one closes a url(...) wrapper.
-                while extracted.endswith(")") and extracted.count(")") > extracted.count("("):
-                    extracted = extracted[:-1].rstrip(".,;:'\"")
-                return extracted
+                unmatched = extracted.count(")") - extracted.count("(")
+                end = len(extracted)
+                while unmatched > 0 and extracted[end - 1] == ")":
+                    unmatched -= 1
+                    end -= 1
+                    while extracted[end - 1] in ".,;:'\"":
+                        end -= 1
+                return extracted[:end]
 
             # Pattern for mailto:/tel:/whatsapp: in wayback URLs
             # Handle both /web/... and https://web.archive.org/web/...
@@ -612,7 +719,7 @@ class WaybackDownloader:
         # _get_local_path decides whether it names a different file.
         url_normalized = parsed._replace(fragment="").geturl()
 
-        return url_normalized
+        return _remove_dot_segments(url_normalized)
 
     # Path separators to split on. Backslash is included because Windows
     # resolves it as a separator, so a percent-decoded "\\" must not survive
@@ -664,7 +771,9 @@ class WaybackDownloader:
     _WINDOWS_RESERVED = frozenset(
         ["CON", "PRN", "AUX", "NUL"] + [f"{p}{n}" for p in ("COM", "LPT") for n in range(1, 10)]
     )
-    _WINDOWS_FORBIDDEN = re.compile(r'[<>:"|?*\x01-\x1f]')
+    # U+F000 to U+F0FF: on exFAT and FAT disks macOS uses these for the same
+    # characters, and drops or replaces them in the name.
+    _WINDOWS_FORBIDDEN = re.compile(r'[<>:"|?*\x01-\x1f\uf000-\uf0ff]')
     # Most filesystems cap one name at 255 bytes; stay well under it so an
     # appended ".html" still fits.
     MAX_NAME_BYTES = 200
@@ -680,9 +789,10 @@ class WaybackDownloader:
 
         Applied on every OS, so an archive made on Linux can be copied to
         Windows as is: forbidden characters become "_", trailing dots and
-        spaces go, a reserved name (CON, nul.txt) gets "_" after its stem,
-        and a name over max_name_bytes keeps its head and extension around
-        a hash of the full name.
+        spaces go, a reserved name (CON, nul.txt) gets "_" after its stem, a
+        leading dot becomes "_" (except in .well-known), and a name over
+        max_name_bytes keeps its head and extension around a hash of the full
+        name.
 
         Args:
             name: One non-empty, non-dot path component.
@@ -695,6 +805,12 @@ class WaybackDownloader:
         stem, dot, rest = name.partition(".")
         if stem.upper() in self._WINDOWS_RESERVED:
             name = f"{stem}_{dot}{rest}"
+        # Many tools read settings, and commands to run, from a dot name in the
+        # folder they start in (.git, .hg, .env, .npmrc, .vscode, .htaccess):
+        # the archive must not write one. git~1 is what Windows calls .git.
+        folded = _fold_name(name)
+        if (folded.startswith(".") and folded != ".well-known") or re.match(r"git~\d", folded):
+            name = "_" + name.removeprefix(".")
         encoded = name.encode("utf-8")
         if len(encoded) > max_name_bytes:
             ext = os.path.splitext(name)[1]
@@ -773,6 +889,10 @@ class WaybackDownloader:
             directory = os.path.dirname(path)
             base = os.path.basename(path) or "index"
             path = os.path.join(directory, base + extension) if directory else base + extension
+        elif path.endswith("/"):
+            # A folder of a CDN. Stored as a file called "dir", it would keep
+            # every file below dir/ from being stored.
+            path += "index.html"
 
         resolved = self._resolve_output_path(path)
         if resolved_kind:
@@ -791,19 +911,37 @@ class WaybackDownloader:
 
         Raises:
             UnsafeOutputPathError: If the result would land outside
-                output_dir. _sanitize_output_relpath makes this unreachable
-                for normal input; it is the backstop that keeps any future
-                or platform-specific gap from becoming an arbitrary write.
+                output_dir, or on output_dir itself, which would replace a
+                symlinked one with a file. _sanitize_output_relpath makes this
+                unreachable for normal input; it is the backstop that keeps
+                any future or platform-specific gap from becoming an
+                arbitrary write.
         """
         output_dir = Path(self.config.output_dir)
-        candidate = output_dir / self._sanitize_output_relpath(relative_path)
+        relative = self._sanitize_output_relpath(relative_path)
+        # git takes any folder for a repository, and runs commands named in its
+        # config, once it holds a readable file HEAD: no .git folder needed. No
+        # layout works without that file, so storing none is enough. A page
+        # called /HEAD is HEAD.html and keeps its name.
+        if _fold_name(posixpath.basename(relative)) == "head":
+            relative += "_"
+        candidate = output_dir / relative
 
-        root = os.path.realpath(output_dir)
-        resolved = os.path.realpath(candidate)
-        if resolved != root and not resolved.startswith(root + os.sep):
+        # By name only: every link of a page comes through here, and realpath
+        # takes time that grows with the square of the depth. download() calls
+        # _require_inside_output before it stores anything.
+        root = os.path.abspath(output_dir)
+        resolved = os.path.abspath(candidate)
+        if not resolved.startswith(root + os.sep):
             raise UnsafeOutputPathError(f"refusing to write outside output directory: {candidate}")
 
         return candidate
+
+    def _require_inside_output(self, path: Path) -> None:
+        """Raise UnsafeOutputPathError if a symbolic link takes path out of output_dir."""
+        root = os.path.realpath(self.config.output_dir)
+        if not os.path.realpath(path).startswith(root + os.sep):
+            raise UnsafeOutputPathError(f"refusing to write outside output directory: {path}")
 
     def _get_local_path(self, url: str, kind: str | None = None) -> Path:
         """
@@ -835,25 +973,14 @@ class WaybackDownloader:
         if _host_matches(url, self.GOOGLE_FONT_HOSTS):
             # For Google Fonts, preserve the full domain and path structure
             # e.g., fonts.googleapis.com/css-abc123.css or fonts.gstatic.com/s/montserrat/v29/file.woff2
-            domain_path = unquote(f"{parsed.netloc}{parsed.path}")
-            # Remove leading slashes
-            while domain_path.startswith("/"):
-                domain_path = domain_path[1:]
             # Default to no extension: these paths are stored verbatim, and
             # only a known stylesheet or script earns one.
-            return self._place_in_output(domain_path, kind, "")
+            return self._place_in_output(self._cdn_path(parsed), kind, "")
 
         # Special handling for Squarespace CDN - preserve domain structure
         # This prevents CDN root URLs from overwriting index.html
         if self._is_squarespace_cdn(url):
-            domain_path = unquote(f"{parsed.netloc}{parsed.path}")
-            # Remove leading slashes
-            while domain_path.startswith("/"):
-                domain_path = domain_path[1:]
-            # If no path, add index.html under the domain folder
-            if not parsed.path or parsed.path == "/":
-                domain_path = f"{parsed.netloc}/index.html"
-            return self._place_in_output(domain_path, kind, "")
+            return self._place_in_output(self._cdn_path(parsed), kind, "")
 
         path = unquote(parsed.path)
 
@@ -876,6 +1003,20 @@ class WaybackDownloader:
         # A path with no extension is treated as a page unless the reference
         # said otherwise.
         return self._place_in_output(path, kind, self.DEFAULT_EXTENSION)
+
+    def _cdn_path(self, parsed) -> str:
+        """The path of a CDN file, always inside the folder named after its host.
+
+        The URL path is made safe on its own, before the host goes in front:
+        together, a "%2f..%2f.." in it climbed out of the host's folder. A
+        path with nothing left is index.html.
+        """
+        path = unquote(parsed.path)
+        # No length limit here: _resolve_output_path shortens the final name.
+        safe = self._sanitize_output_relpath(path, sys.maxsize)
+        if not safe:
+            return f"{parsed.netloc}/index.html"
+        return f"{parsed.netloc}/{safe}" + ("/" if path.endswith("/") else "")
 
     # Query keys that only defeat caches: a URL whose query holds nothing
     # else is the same file as the URL without it.
@@ -940,8 +1081,14 @@ class WaybackDownloader:
         Returns:
             The path relative to output_dir, with a leading "/".
         """
-        relative = path.relative_to(Path(self.config.output_dir))
-        return "/" + "/".join(relative.parts)
+        return "/" + "/".join(self._output_parts(path))
+
+    def _output_parts(self, path: Path) -> tuple[str, ...]:
+        """The components of a path from _get_local_path below output_dir.
+
+        Not relative_to: it builds every parent folder, which takes seconds
+        for one link made of thousands of slashes."""
+        return path.parts[len(Path(self.config.output_dir).parts) :]
 
     def _get_relative_link_path(self, url: str, kind: str = "page") -> str:
         """
@@ -1054,9 +1201,11 @@ class WaybackDownloader:
                 timeout=30,
             )
             if response.status_code != 200:
-                raise ValueError(f"CDX answered HTTP {response.status_code}")
+                raise requests.exceptions.HTTPError(response=response)
             rows = response.json()
         except Exception:
+            # Not a refusal of the file: the replay answered, and failed lookups
+            # have a limit of their own.
             self._cdx_failures += 1
             print(
                 "         ⚠️  The Wayback CDX index did not answer, so no other capture could be looked up", flush=True
@@ -1084,8 +1233,12 @@ class WaybackDownloader:
             return None
         fallback_url = self._convert_to_wayback_url_with_timestamp(url, timestamp, use_iframe=is_html_page)
         try:
-            response = self._wayback_get(fallback_url, timeout=15, allow_redirects=True)
-        except Exception:
+            response = self._wayback_get(fallback_url, timeout=15)
+        except Exception as e:
+            self._last_failure = self._refusal(e)
+            return None
+        self._last_failure = self._refusal(response)
+        if self._last_failure:
             return None
         if response.status_code != 200 or self._bad_capture_reason(response):
             print(f"         ⚠️  The capture at {timestamp} is not usable either", flush=True)
@@ -1140,13 +1293,13 @@ class WaybackDownloader:
         if is_html_page:
             wayback_url_if = self._convert_to_wayback_url_with_timestamp(url, use_iframe=True)
             try:
-                response = self._wayback_get(wayback_url_if, timeout=15, allow_redirects=True)
+                response = self._wayback_get(wayback_url_if, timeout=15)
                 reason = self._bad_capture_reason(response)
                 if reason:
                     return self._fetch_nearest_good_capture(url, reason, is_html_page, response)
-                if response.status_code == 429 or response.status_code >= 500:
+                self._last_failure = self._refusal(response)
+                if self._last_failure:
                     # Still refused after the retries; the plain URL would be too.
-                    self._last_failure = "throttled" if response.status_code == 429 else "unavailable"
                     return None
                 response.raise_for_status()
                 content = self._body_of(response)
@@ -1175,8 +1328,12 @@ class WaybackDownloader:
                     except Exception:
                         # If we can't decode, assume it's good
                         return content
-            except requests.exceptions.ConnectionError as e:
-                self._last_failure = self._connection_failure(e)
+            except (
+                requests.exceptions.ConnectionError,
+                requests.exceptions.Timeout,
+                requests.exceptions.ChunkedEncodingError,
+            ) as e:
+                self._last_failure = self._refusal(e)
                 return None
             except _RejectedResponse:
                 return None
@@ -1187,7 +1344,7 @@ class WaybackDownloader:
         # Try original timestamp first (or fallback from if_)
         wayback_url = self._convert_to_wayback_url_with_timestamp(url)
         try:
-            response = self._wayback_get(wayback_url, timeout=15, allow_redirects=True)
+            response = self._wayback_get(wayback_url, timeout=15)
             reason = self._bad_capture_reason(response)
             if reason:
                 return self._fetch_nearest_good_capture(url, reason, is_html_page, response)
@@ -1211,11 +1368,8 @@ class WaybackDownloader:
                         variant_url = self._convert_to_wayback_url_with_timestamp(
                             url, timestamp, use_iframe=is_html_page
                         )
-                        variant_response = self._wayback_get(variant_url, timeout=10, allow_redirects=True)
-                        if variant_response.status_code == 429:
-                            # Throttled after the retries: the other variants would be too.
-                            self._last_failure = "throttled"
-                            break
+                        variant_response = self._wayback_get(variant_url, timeout=15)
+                        refusal = self._refusal(variant_response)
                         if variant_response.status_code == 200 and not self._bad_capture_reason(variant_response):
                             content = self._body_of(variant_response)
                             if self._is_corrupted_font(content, url):
@@ -1226,31 +1380,54 @@ class WaybackDownloader:
                                     flush=True,
                                 )
                                 continue  # Try next timestamp
+                            self._last_failure = None
                             return content
-                    except Exception:
-                        continue
+                    except Exception as error:
+                        refusal = self._refusal(error)
+                    # One refusal can be a single damaged capture. Throttling, or
+                    # a second refusal, means the others would be refused too.
+                    if refusal:
+                        refused_before = self._last_failure is not None
+                        self._last_failure = refusal
+                        if refused_before or refusal == "throttled":
+                            break
 
                 # All Wayback attempts failed - try a well-known CDN live (only for assets, not HTML pages)
                 if not is_html_page:
                     return self._fetch_from_live_cdn(url)
-            elif e.response is not None and e.response.status_code == 429:
-                self._last_failure = "throttled"
-            elif e.response is not None and e.response.status_code >= 500:
-                self._last_failure = "unavailable"
-            # Other HTTP errors - skip silently
+            else:
+                # Other HTTP errors - skip silently
+                self._last_failure = self._refusal(e)
         except requests.exceptions.Timeout as e:
-            self._last_failure = (
-                self._connection_failure(e) if isinstance(e, requests.exceptions.ConnectionError) else "unavailable"
-            )
+            self._last_failure = self._refusal(e)
             # Timeout on Wayback - try a well-known CDN live (only for assets)
             if not is_html_page:
                 return self._fetch_from_live_cdn(url)
-        except requests.exceptions.ConnectionError as e:
-            self._last_failure = self._connection_failure(e)
-        except Exception:
-            pass
+        except Exception as e:
+            self._last_failure = self._refusal(e)
 
         return None
+
+    def _refusal(self, outcome) -> str | None:
+        """Why Wayback did not serve a request, from its answer or the error it
+        ended in; None when it did answer (a missing file, an archived error).
+
+        Every request goes through this: one left out lets a run go on asking
+        an archive that is down, and records its files as missing for good.
+        """
+        if isinstance(outcome, requests.exceptions.HTTPError):
+            outcome = outcome.response
+        if isinstance(outcome, requests.exceptions.ConnectionError):
+            return self._connection_failure(outcome)
+        if isinstance(outcome, requests.exceptions.Timeout):
+            return "unavailable"
+        if isinstance(outcome, requests.exceptions.ChunkedEncodingError):
+            return "connection"  # cut while the body was read
+        if outcome is None or isinstance(outcome, BaseException) or self._bad_capture_reason(outcome):
+            return None
+        if outcome.status_code == 429:
+            return "throttled"
+        return "unavailable" if outcome.status_code >= 500 else None
 
     @staticmethod
     def _connection_failure(error) -> str:
@@ -1263,8 +1440,12 @@ class WaybackDownloader:
         reason = getattr(reason, "reason", reason)
         return "unavailable" if isinstance(reason, ReadTimeoutError) else "connection"
 
-    # Hosts a Wayback request may end on after its redirects.
+    # Hosts a Wayback request may go through and end on.
     WAYBACK_HOSTS = ("web.archive.org", "archive.org")
+    # As many redirects as requests follows by default.
+    MAX_REDIRECTS = 30
+    # How often a file whose body was cut off is asked for again.
+    BODY_RETRIES = 2
     # No single file is read past this size.
     MAX_BODY_BYTES = 512 * 1024 * 1024
 
@@ -1279,19 +1460,83 @@ class WaybackDownloader:
 
     def _wayback_get(self, url: str, **kwargs):
         """GET from the Wayback Machine, paced, with the body read under the
-        size cap. Raises _RejectedResponse when a redirect left Wayback.
+        size cap. Redirects are followed here, one by one, so that a URL that
+        is no capture is never asked: it raises _RejectedResponse instead.
 
-        Only the final host and body are checked: requests reads each 3xx
-        hop's own body in full before this sees the final URL."""
+        A body cut half-way is asked for again: the retries of the session end
+        once the headers have come."""
         self._pace()
-        response = self.session.get(url, stream=True, **kwargs)
-        final = getattr(response, "url", None)
-        if isinstance(final, str) and final and not _host_matches(final, self.WAYBACK_HOSTS):
+        redirects = cuts = 0
+        while redirects <= self.MAX_REDIRECTS:
+            response = self.session.get(url, stream=True, allow_redirects=False, **kwargs)
+            final = getattr(response, "url", None)
+            if isinstance(final, str) and final:
+                self._require_wayback(final, response)
+            target = self._redirect_target(response)
+            if target is None:
+                try:
+                    self._read_body(response)
+                    return response
+                except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ConnectionError):
+                    response.close()
+                    if response.status_code >= 400:
+                        # An answer, however little of its error page came.
+                        response._content, response._content_consumed = b"", True
+                        return response
+                    cuts += 1
+                    if cuts > self.BODY_RETRIES:
+                        raise
+                    self._pace()
+                    continue
+            self._require_wayback(target, response)
+            self._drop_body(response)
+            url = target
+            redirects += 1
+            kwargs.pop("params", None)  # they belong to the first URL only
+        raise requests.exceptions.TooManyRedirects(f"more than {self.MAX_REDIRECTS} redirects")
+
+    def _require_wayback(self, url: str, response) -> None:
+        """Raise _RejectedResponse, closing the response, unless url is a capture
+        or an index lookup on Wayback. Its other pages act (/save/) or answer
+        with a notice that is not the archived file."""
+        if not (
+            url.lower().startswith(("http://", "https://"))
+            and _host_matches(url, self.WAYBACK_HOSTS)
+            and re.match(r"/(?:web/\d|cdx/)", urlsplit(url).path)
+        ):
             response.close()
-            print(f"         ⚠️  Wayback redirected to another host, ignored: {final[:80]}", flush=True)
-            raise _RejectedResponse(final)
-        self._read_body(response)
-        return response
+            print(f"         ⚠️  Wayback redirected to a page that is no capture, ignored: {url[:80]}", flush=True)
+            raise _RejectedResponse(url)
+
+    def _redirect_target(self, response) -> str | None:
+        """The absolute URL a 3xx answer points at, None for any other answer and
+        for an empty Location, which would name the same URL again. The archived
+        site wrote part of it, so its dot segments are resolved as in a link: first
+        inside the archived URL, then in the whole. A test double, not a real requests.Response, redirects nowhere."""
+        if not isinstance(response, requests.Response):
+            return None
+        try:
+            location = requests.Session.get_redirect_target(self.session, response)
+        except UnicodeDecodeError:  # not UTF-8, so nobody can say which URL it means
+            response.close()
+            print("         ⚠️  Wayback redirected to an address that is not valid UTF-8, ignored", flush=True)
+            raise _RejectedResponse(response.url) from None
+        if not location or not location.strip():
+            return None
+        capture = re.match(r"(?:(?:https?:)?//[^/]+)?/web/\d+(?:[a-z]+_)?/(?=https?://)", location, re.IGNORECASE)
+        if capture:
+            location = capture.group() + _remove_dot_segments(location[capture.end() :])
+        return _remove_dot_segments(urljoin(response.url, location))
+
+    @staticmethod
+    def _drop_body(response) -> None:
+        """Finish with a redirect: nobody needs its body. A short one is read,
+        undecoded, so that the connection can be used again."""
+        try:
+            response.raw.read(65536, decode_content=False)
+        except Exception:
+            pass
+        response.close()
 
     def _read_body(self, response) -> bytes:
         """Read a streamed body, at most MAX_BODY_BYTES; later reads of
@@ -1332,6 +1577,13 @@ class WaybackDownloader:
         b: bytes([b]).decode("cp1252") for b in range(0x80, 0xA0) if b not in (0x81, 0x8D, 0x8F, 0x90, 0x9D)
     }
 
+    # Not bs4's own pattern: it may cross into the next tag, and a page of
+    # "<meta" and "charset=" then takes a minute.
+    _DECLARED_CHARSET = re.compile(
+        rb"<\s*meta[^<>]+?charset\s*=\s*[\"']?([^\s/;'\"<>]+)|\A\s*<\?xml[^<>]*?encoding=['\"]([^'\"<>]+)",
+        re.IGNORECASE,
+    )
+
     def _decode_text(self, content: bytes, charset: str | None = None, is_html: bool = False) -> str:
         """
         Decode a page, stylesheet or script without dropping characters.
@@ -1351,7 +1603,9 @@ class WaybackDownloader:
         """
         data, bom_encoding = EncodingDetector.strip_byte_order_mark(content)
         if is_html:
-            declared = EncodingDetector.find_declared_encoding(data, is_html=True)
+            # As far as bs4 looks: further down it can be an example or a script.
+            match = self._DECLARED_CHARSET.search(data, 0, max(2048, len(data) // 20))
+            declared = (match.group(1) or match.group(2)).decode("ascii", "replace") if match else None
         else:
             match = re.match(rb"\s*@charset\s+[\"']([\w.:-]+)[\"']", data, re.IGNORECASE)
             declared = match.group(1).decode("ascii") if match else None
@@ -1361,7 +1615,10 @@ class WaybackDownloader:
                 continue
             try:
                 name = codecs.lookup(candidate).name
-            except LookupError:
+            except (LookupError, ValueError):
+                continue
+            # No browser knows these, and punycode takes quadratic time.
+            if name in ("punycode", "idna"):
                 continue
             # As browsers do: latin-1 and ascii labels mean windows-1252, and
             # a UTF-16 label without a byte order mark means UTF-8.
@@ -1371,7 +1628,7 @@ class WaybackDownloader:
                 name = "utf-8"
             try:
                 return data.decode(name)
-            except UnicodeDecodeError:
+            except (UnicodeError, LookupError):  # LookupError: "hex" and others are no text encoding
                 continue
         # At least as many valid multi-byte sequences as bad bytes: UTF-8
         # with a few stray bytes. Latin-1 text almost never forms one.
@@ -1548,15 +1805,23 @@ class WaybackDownloader:
         even before they're queued for download.
         """
         # Probe the absolute URLs the stylesheet names, before the rewrite
-        # turns them into local paths that no longer say which host they are on
+        # turns them into local paths that no longer say which host they are
+        # on. Only the @font-face rules: an .svg elsewhere is an image.
         font_extensions = (".woff", ".woff2", ".ttf", ".eot", ".otf", ".svg")
-        for font_url in self._extract_css_urls(css, base_url):
+        self._probe_refusal = None
+        probed = 0
+        rules = "\n".join(self._FONT_FACE_BLOCK.findall(self._strip_css_comments(css)))
+        for font_url in self._extract_css_urls(rules, base_url):
             if not font_url.lower().endswith(font_extensions):
                 continue
 
             # Skip if already known corrupted or already probed this run
             if font_url in self.corrupted_fonts or font_url in self._probed_fonts:
                 continue
+            # A run that has tried its MAX_FILES asks for nothing more.
+            if self.config.max_files and len(self.config.visited_urls) + probed >= self.config.max_files:
+                break
+            probed += 1
             self._probed_fonts.add(font_url)
 
             # Try to download and check if corrupted (with quick timeout).
@@ -1564,22 +1829,33 @@ class WaybackDownloader:
             # answer it rejects, like a bad capture, says nothing about the font.
             try:
                 wayback_url = self._convert_to_wayback_url_with_timestamp(font_url)
-                response = self._wayback_get(wayback_url, timeout=5, allow_redirects=True)
+                response = self._wayback_get(wayback_url, timeout=5)
+                self._probe_refusal = self._refusal(response)
                 if response.status_code == 200 and not self._bad_capture_reason(response):
                     if self._is_corrupted_font(response.content, font_url):
                         self.corrupted_fonts.add(font_url)
                         print(f"         ⚠️  Detected corrupted font in CSS: {os.path.basename(font_url)}", flush=True)
-            except Exception:
+            except Exception as e:
                 # If we can't check, skip - it will be checked when actually downloaded
                 # Don't print errors here to avoid spam
-                pass
+                self._probe_refusal = self._refusal(e)
+            if self._probe_refusal:
+                # The other fonts would be refused too. They are queued, and
+                # download() stops the run if the refusals go on.
+                break
 
         return css
+
+    # In every url() pattern below the reference starts on a non-space, and
+    # spaces are matched after it only behind a closing quote (unquoted, they
+    # are part of the reference). Otherwise \s* and the reference share a run
+    # of spaces in every possible way, and an unclosed url( takes cubic time.
 
     # One src entry: url(), its format() and the comma joining it to the
     # entry before. [^"'()] keeps a match inside its own url().
     _FONT_SRC_ENTRY = re.compile(
-        r'(,\s*)?url\s*\(\s*(["\']?)([^"\'()]*)\2\s*\)(?:\s*format\s*\([^)]*\))?', re.IGNORECASE
+        r'(,\s*)?url\s*\(\s*(?:(["\'])\s*)?((?:[^"\'()\s][^"\'()]*)?)(?(2)\2\s*)\)(?:\s*format\s*\([^)]*\))?',
+        re.IGNORECASE,
     )
     _FONT_FACE_BLOCK = re.compile(r"@font-face\s*\{[^{}]*\}", re.IGNORECASE)
 
@@ -1716,11 +1992,20 @@ class WaybackDownloader:
             print(f"Error minifying CSS: {e}")
             return content
 
+    @staticmethod
+    def _strip_css_comments(css: str) -> str:
+        """The CSS without its comments: a commented-out rule loads nothing.
+
+        CSS comments do not nest. Only the text up to the last "*/" is
+        searched: past it, every "/*" would be followed to the end of the
+        file in vain."""
+        closed = css.rfind("*/") + 2 if "*/" in css else 0
+        return re.sub(r"/\*.*?\*/", "", css[:closed], flags=re.DOTALL) + css[closed:]
+
     def _extract_css_urls(self, css: str, base_url: str) -> list[str]:
         """Extract URLs from CSS content."""
-        urls = []
-        # A commented-out rule loads nothing; CSS comments do not nest.
-        css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+        urls: dict[str, None] = {}  # in order, each once
+        css = self._strip_css_comments(css)
 
         # Extract @import URLs
         import_pattern = r'@import\s+(?:url\()?["\']?((?:[^"\'()]|\([^"\'()]*\))+)["\']?\)?'
@@ -1730,12 +2015,10 @@ class WaybackDownloader:
             original = self._extract_original_url_from_path(import_url)
             if original:
                 import_url = original
-            normalized = self._normalize_url(import_url, base_url)
-            if normalized not in urls:
-                urls.append(normalized)
+            urls[self._normalize_url(import_url, base_url)] = None
 
         # Extract url() references (images, fonts, etc.)
-        url_pattern = r'url\s*\(\s*["\']?((?:[^"\'()]|\([^"\'()]*\))+)["\']?\s*\)'
+        url_pattern = r'url\s*\(\s*(?:["\']\s*)?((?=\S)(?:[^"\'()]|\([^"\'()]*\))+)(?:["\']\s*)?\)'
         for match in re.finditer(url_pattern, css, re.IGNORECASE):
             css_url = match.group(1).strip()
             # Skip data URIs and special protocols
@@ -1750,14 +2033,35 @@ class WaybackDownloader:
                     # Absolute path from domain root - construct full URL
                     parsed_base = urlparse(base_url)
                     css_url = f"{parsed_base.scheme}://{parsed_base.netloc}{css_url}"
-                normalized = self._normalize_url(css_url, base_url)
-                if normalized not in urls:
-                    urls.append(normalized)
+                urls[self._normalize_url(css_url, base_url)] = None
 
-        return urls
+        return list(urls)
 
     def _rewrite_css_urls(self, css: str, base_url: str) -> str:
         """Rewrite URLs in CSS to relative paths."""
+
+        def kind_of(match) -> str:
+            """@import names a stylesheet; a bare url() names an asset, and
+            the two want different extensions when the URL carries none."""
+            before = match.start()
+            while before and match.string[before - 1].isspace():
+                before -= 1
+            return "stylesheet" if match.string.endswith("@import", 0, before) else "asset"
+
+        def follow_stored_name(match):
+            """A relative url() is right as written, unless its file is stored
+            under another name: .thumbs/a.png is _thumbs/a.png."""
+            reference = match.group(1).strip()
+            if "\\" in reference:
+                return match.group(0)  # a CSS escape, not a folder separator
+            normalized = self._normalize_url(reference, base_url)
+            if not (self._is_internal_url(normalized) or self._is_squarespace_cdn(normalized)):
+                return match.group(0)
+            stored = self._make_relative_path(normalized, kind_of(match))
+            parsed = urlparse(reference)
+            if unquote(urlparse(stored).path) == posixpath.normpath(unquote(parsed.path)):
+                return match.group(0)
+            return f"url({stored}{'#' + parsed.fragment if parsed.fragment else ''})"
 
         def replace_css_url(match):
             """Rewrite a single CSS url() match to a relative local path."""
@@ -1792,10 +2096,7 @@ class WaybackDownloader:
             is_google_font = _host_matches(normalized, self.GOOGLE_FONT_HOSTS)
             is_squarespace_cdn = self._is_squarespace_cdn(normalized)
             if self._is_internal_url(normalized) or is_google_font or is_squarespace_cdn:
-                # @import names a stylesheet; a bare url() names an asset, and
-                # the two want different extensions when the URL carries none.
-                preceding = match.string[: match.start()].rstrip()
-                reference_kind = "stylesheet" if preceding.endswith("@import") else "asset"
+                reference_kind = kind_of(match)
                 if reference_kind == "stylesheet":
                     # Note it before the branch below, which does not run at
                     # all with relative links off - the imported stylesheet
@@ -1866,11 +2167,22 @@ class WaybackDownloader:
             flags=re.IGNORECASE,
         )
 
+        # url() holding a path relative to the stylesheet. Braces and "<" are
+        # those of a template that a script fills in.
+        if self.config.make_internal_links_relative:
+            css = re.sub(
+                r"""url\s*\(\s*(?:["']\s*)?(?![a-z][a-z0-9+.-]*:|/)"""
+                r"""([^"'()\s#{}<>](?:[^"'(){}<>]|\([^"'(){}<>]*\))*)(?:["']\s*)?\)""",
+                follow_stored_name,
+                css,
+                flags=re.IGNORECASE,
+            )
+
         # url() holding an absolute URL (Wayback form included) or a
         # root-relative path. One pass: a second pattern run after the first
         # re-matched the paths it had just written.
         css = re.sub(
-            r'url\s*\(\s*["\']?((?:https?://|/)(?:[^"\'()]|\([^"\'()]*\))+)["\']?\s*\)',
+            r'url\s*\(\s*["\']?((?:https?://|/)(?:[^"\'()]|\([^"\'()]*\))+)(?:["\']\s*)?\)',
             replace_css_url,
             css,
             flags=re.IGNORECASE,
@@ -1880,7 +2192,7 @@ class WaybackDownloader:
 
     def _extract_js_urls(self, js: str, base_url: str) -> list[str]:
         """Extract URLs from JavaScript content."""
-        urls = []
+        urls: dict[str, None] = {}  # in order, each once
 
         # More specific patterns to avoid false positives (like code snippets)
         patterns = [
@@ -1888,12 +2200,17 @@ class WaybackDownloader:
             r'\.src\s*=\s*["\']([^"\']+)["\']',  # src assignments
             r'\.href\s*=\s*["\']([^"\']+)["\']',  # href assignments
             r'url\s*[:=]\s*["\'](https?://[^"\']+)["\']',  # URL properties
-            r'["\'](https?://[^"\']+\.(?:jpg|jpeg|png|gif|svg|webp|css|js|woff|woff2|ttf|eot|otf)[^"\']*)["\']',  # Asset URLs
+            r'["\'](https?://[^"\']+)(?=["\'])',  # Asset URLs: those with a known extension, see below
         ]
+        asset_extension = re.compile(r"\.(?:jpg|jpeg|png|gif|svg|webp|css|js|woff|woff2|ttf|eot|otf)")
 
         for pattern in patterns:
             for match in re.finditer(pattern, js):
                 js_url = match.group(1).strip()
+                # Searched on its own: inside the pattern, an unclosed string
+                # was tried again from every extension in it.
+                if pattern is patterns[-1] and not asset_extension.search(js_url, js_url.index("://") + 4):
+                    continue
                 # Skip if it looks like code, not a URL. A word test ("if")
                 # threw away every .gif; code has spaces or braces. URLs may
                 # hold parentheses and semicolons (File_(2).png, a.png;v=2).
@@ -1907,9 +2224,9 @@ class WaybackDownloader:
                     js_url = original
                 normalized = self._normalize_url(js_url, base_url)
                 if normalized not in urls and self._is_internal_url(normalized):
-                    urls.append(normalized)
+                    urls[normalized] = None
 
-        return urls
+        return list(urls)
 
     def _optimize_image(self, content: bytes, format: str = "JPEG") -> bytes:
         """Optimize image."""
@@ -2023,15 +2340,6 @@ class WaybackDownloader:
             if not self.config.make_internal_links_relative:
                 self._note_reference_kind(normalized_srcset, "image")
                 srcset_parts.append(f"{normalized_srcset}{descriptor}")
-            elif is_squarespace_cdn:
-                parsed_resource = urlparse(normalized_srcset)
-                resource_path = f"{parsed_resource.netloc}{parsed_resource.path}"
-                # Preserve query string if present
-                if parsed_resource.query:
-                    resource_path += "?" + parsed_resource.query
-                while resource_path.startswith("/"):
-                    resource_path = resource_path[1:]
-                srcset_parts.append(f"{self._to_relative_path(f'/{resource_path}')}{descriptor}")
             else:
                 relative_path = self._get_relative_link_path(normalized_srcset, "image")
                 srcset_parts.append(f"{relative_path}{descriptor}")
@@ -2111,10 +2419,13 @@ class WaybackDownloader:
         normalized = self._normalize_url(original, base_url)
         if not self._is_internal_url(normalized):
             return original
-        if normalized not in self.config.visited_urls and normalized not in links_to_follow:
+        if normalized not in self.config.visited_urls:
             links_to_follow.append(normalized)
         # The tag the address sits in says what it is (the extension may not).
-        tag = re.search(r"<\s*([a-zA-Z]+)[^<]*$", text[: match.start()])
+        # No real tag is longer than 64 KB, and looking further back for each
+        # address of a huge comment would add up.
+        opened = text.rfind("<", max(0, match.start() - 65536), match.start())
+        tag = re.compile(r"<\s*([a-zA-Z]+)").match(text, opened, match.start()) if opened >= 0 else None
         kind = {"script": "script", "link": "stylesheet", "img": "image"}.get(
             tag.group(1).lower() if tag else "", "asset"
         )
@@ -2146,10 +2457,12 @@ class WaybackDownloader:
                 return value
             return urljoin(base_url, value)
 
-        css_url = re.compile(r'url\s*\(\s*(["\']?)((?:[^"\'()]|\([^"\'()]*\))+)\1\s*\)', re.IGNORECASE)
+        css_url = re.compile(
+            r'url\s*\(\s*(?:(["\'])\s*)?((?=\S)(?:[^"\'()]|\([^"\'()]*\))+)(?(1)\1\s*)\)', re.IGNORECASE
+        )
 
         def resolve_css(css: str) -> str:
-            return css_url.sub(lambda m: f"url({m.group(1)}{resolve(m.group(2))}{m.group(1)})", css)
+            return css_url.sub(lambda m: f"url({m.group(1) or ''}{resolve(m.group(2))}{m.group(1) or ''})", css)
 
         for element in soup.find_all(True):
             for attr_name, value in list(element.attrs.items()):
@@ -2168,6 +2481,9 @@ class WaybackDownloader:
             if style_tag.string:
                 style_tag.string = resolve_css(style_tag.string)
 
+    # The longest <base href> a page's links are resolved against.
+    MAX_BASE_LENGTH = 2048
+
     def _process_html(self, html: str, base_url: str) -> tuple[str, list[str]]:
         """Process HTML content and extract links."""
         self._current_page_url = base_url
@@ -2179,7 +2495,10 @@ class WaybackDownloader:
         # page's own file, and a base left in the output would re-base them.
         base_tag = soup.find("base", href=True)
         if base_tag is not None:
-            base_url = self._normalize_url(_attr_text(base_tag, "href"), base_url)
+            # Every relative link grows by the length of the base, so a long one
+            # multiplies the page in memory. No real address is that long.
+            if len(_attr_text(base_tag, "href")) <= self.MAX_BASE_LENGTH:
+                base_url = self._normalize_url(_attr_text(base_tag, "href"), base_url)
             del base_tag["href"]
             if not base_tag.attrs:
                 base_tag.decompose()
@@ -2361,9 +2680,22 @@ class WaybackDownloader:
             else:
                 frame["src"] = self._unwrap_wayback(_attr_text(frame, "src"))
 
-        # Process links
-        for link in soup.find_all("a", href=True):
-            if link is None:
+        # Process links. The walk covers every element, to know which are, or are
+        # inside, a floating-buttons container or an icon group: a walk up from
+        # each link instead is quadratic on deeply nested pages.
+        floating: set[int] = set()
+        icon_group: set[int] = set()
+        for link in soup.find_all(True):
+            # Inside a link that is gone. Not link.decomposed: on a live tag it
+            # searches the whole subtree for a child of that name.
+            if "_decomposed" in vars(link):
+                continue
+            classes = _attr_text(link, "class").lower()
+            if id(link.parent) in floating or "botonesflotantes" in classes or "sp-footeredu" in _attr_text(link, "id"):
+                floating.add(id(link))
+            if id(link.parent) in icon_group or "icons-group" in classes:
+                icon_group.add(id(link))
+            if link.name != "a":
                 continue
             href = _attr_text(link, "href")
             if not href:
@@ -2373,24 +2705,7 @@ class WaybackDownloader:
                 continue
 
             # Check if this link is inside a floating buttons container BEFORE processing
-            is_floating_button = False
-            parent_classes: list[str] = []
-            parent = link.find_parent()
-            while parent and parent.name:  # parent.name checks if it's a valid tag
-                parent_class = parent.get("class")
-                if parent_class:
-                    if isinstance(parent_class, list):
-                        parent_classes.extend(parent_class)
-                    else:
-                        parent_classes.append(str(parent_class))
-                parent_id = parent.get("id", "")
-                if parent_id and "sp-footeredu" in str(parent_id):
-                    is_floating_button = True
-                parent = parent.find_parent()
-
-            is_floating_button = is_floating_button or any(
-                "botonesflotantes" in str(cls).lower() for cls in parent_classes
-            )
+            is_floating_button = id(link.parent) in floating
 
             # For floating button links, preserve them as-is (don't process wayback URLs)
             if is_floating_button:
@@ -2468,19 +2783,7 @@ class WaybackDownloader:
 
             # Handle contact links (but preserve floating buttons and icon groups - already handled above)
             # Check if link is in an icon group before removing contact links
-            parent = link.parent
-            is_in_icon_group = False
-            while parent is not None:
-                parent_class_value = parent.get("class")
-                if parent_class_value:
-                    if isinstance(parent_class_value, list):
-                        parent_classes_str = " ".join(parent_class_value)
-                    else:
-                        parent_classes_str = str(parent_class_value)
-                    if "sppb-icons-group-list" in parent_classes_str or "icons-group" in parent_classes_str.lower():
-                        is_in_icon_group = True
-                        break
-                parent = parent.parent if hasattr(parent, "parent") else None
+            is_in_icon_group = id(link.parent) in icon_group
 
             if (
                 self.config.remove_clickable_contacts
@@ -2523,21 +2826,6 @@ class WaybackDownloader:
                     continue
 
                 # Preserve links in icon groups (sppb-icons-group-list) - these are social media icons
-                # Check if the link is inside an icon group list
-                parent = link.parent
-                is_in_icon_group = False
-                while parent is not None:
-                    parent_class_value = parent.get("class")
-                    if parent_class_value:
-                        if isinstance(parent_class_value, list):
-                            parent_classes_str = " ".join(parent_class_value)
-                        else:
-                            parent_classes_str = str(parent_class_value)
-                        if "sppb-icons-group-list" in parent_classes_str or "icons-group" in parent_classes_str.lower():
-                            is_in_icon_group = True
-                            break
-                    parent = parent.parent if hasattr(parent, "parent") else None
-
                 if is_in_icon_group:
                     # Preserve icon group links - just clean up the href (remove wayback prefix)
                     link["href"] = original_url
@@ -2547,7 +2835,13 @@ class WaybackDownloader:
                     link.decompose()
                 elif self.config.remove_external_links_keep_anchors:
                     # Drop the link but keep what it wrapped: text, images, markup
-                    link.unwrap()
+                    # A hidden tag prints its children only. unwrap() gives the same
+                    # page, in time quadratic in the number of children.
+                    link.hidden = True
+                    link.attrs = {"id": str(id(link))}  # bs4 compares tags by content, recursively
+                    # What it held is no longer inside a container.
+                    floating.discard(id(link))
+                    icon_group.discard(id(link))
                 else:
                     link["href"] = original_url
                 continue
@@ -2574,12 +2868,14 @@ class WaybackDownloader:
         for meta in soup.find_all("meta", content=True):
             if str(meta.get("http-equiv", "")).lower() != "refresh":
                 continue
-            match = re.match(
-                r"^\s*(\d+)\s*[;,]\s*url\s*=\s*['\"]?(.*?)['\"]?\s*$", _attr_text(meta, "content"), re.IGNORECASE
-            )
+            refresh = _attr_text(meta, "content").strip()
+            match = re.match(r"(\d+)\s*[;,]\s*url\s*=\s*", refresh, re.IGNORECASE)
             if not match:
                 continue
-            delay, target = match.groups()
+            delay, target = match.group(1), refresh[match.end() :]
+            # One quote at either end, matching or not.
+            target = target[1:] if target.startswith(("'", '"')) else target
+            target = target[:-1] if target.endswith(("'", '"')) else target
             target = self._extract_original_url_from_path(target) or target
             normalized_url = self._normalize_url(target, base_url)
             if self._is_internal_url(normalized_url):
@@ -2613,17 +2909,7 @@ class WaybackDownloader:
 
             if self._is_internal_url(normalized_url) or is_squarespace_cdn:
                 if self.config.make_internal_links_relative:
-                    # Images are assets, don't add .html extension
-                    if is_squarespace_cdn:
-                        # For Squarespace CDN, preserve domain structure
-                        parsed_img = urlparse(normalized_url)
-                        img_path = f"{parsed_img.netloc}{parsed_img.path}"
-                        # Remove leading slashes
-                        while img_path.startswith("/"):
-                            img_path = img_path[1:]
-                        img["src"] = self._to_relative_path(f"/{img_path}")
-                    else:
-                        img["src"] = self._get_relative_link_path(normalized_url, "image")
+                    img["src"] = self._get_relative_link_path(normalized_url, "image")
                 else:
                     img["src"] = normalized_url
 
@@ -2837,16 +3123,7 @@ class WaybackDownloader:
             is_squarespace_cdn = self._is_squarespace_cdn(normalized_url)
             if self._is_internal_url(normalized_url) or is_squarespace_cdn:
                 if self.config.make_internal_links_relative:
-                    if is_squarespace_cdn:
-                        parsed_asset = urlparse(normalized_url)
-                        asset_path = f"{parsed_asset.netloc}{parsed_asset.path}"
-                        if parsed_asset.query:
-                            asset_path += "?" + parsed_asset.query
-                        while asset_path.startswith("/"):
-                            asset_path = asset_path[1:]
-                        link["href"] = self._to_relative_path(f"/{asset_path}")
-                    else:
-                        link["href"] = self._make_relative_path(normalized_url)
+                    link["href"] = self._make_relative_path(normalized_url)
                 else:
                     link["href"] = normalized_url
 
@@ -2873,7 +3150,7 @@ class WaybackDownloader:
             # Wayback-form URLs, so a plain url(http://site/bg.png) was
             # downloaded but never repointed at the local copy - the archived
             # page kept calling out to the live site.
-            if "web.archive.org" in style or "/web/" in style or "url(" in style:
+            if "web.archive.org" in style or "/web/" in style or "url(" in style.lower():
                 new_style = self._rewrite_css_urls(style, base_url)
                 # Remove references to corrupted fonts from inline styles
                 new_style = self._remove_corrupted_fonts_from_css(new_style, self._current_page_url)
@@ -2921,16 +3198,7 @@ class WaybackDownloader:
             fragment = "#" + fragment if fragment else ""
             kind = "image" if attr_name == "poster" or element.name in ("img", "image", "input") else "asset"
             if self.config.make_internal_links_relative:
-                if is_sqcdn_norm:
-                    parsed_asset = urlparse(normalized)
-                    asset_path = f"{parsed_asset.netloc}{parsed_asset.path}"
-                    if parsed_asset.query:
-                        asset_path += "?" + parsed_asset.query
-                    while asset_path.startswith("/"):
-                        asset_path = asset_path[1:]
-                    element[attr_name] = self._to_relative_path(f"/{asset_path}") + fragment
-                else:
-                    element[attr_name] = self._get_relative_link_path(normalized, kind) + fragment
+                element[attr_name] = self._get_relative_link_path(normalized, kind) + fragment
             else:
                 # Keep normalized URL but ensure it uses the correct scheme
                 element[attr_name] = normalized + fragment
@@ -2997,13 +3265,9 @@ class WaybackDownloader:
         # Every append above records the reference as written, which may be
         # relative to this page. Resolve them here, in one place, so the
         # queue only ever holds absolute URLs.
-        crawl_urls: list[str] = []
-        for link_url in links_to_follow:
-            crawl_url = self._crawl_url(link_url, base_url)
-            if crawl_url and crawl_url not in crawl_urls:
-                crawl_urls.append(crawl_url)
+        crawl_urls = dict.fromkeys(self._crawl_url(link_url, base_url) for link_url in links_to_follow)
 
-        return processed_html, crawl_urls
+        return processed_html, [url for url in crawl_urls if url]
 
     def _tracking_key(self, url: str) -> str:
         """The visited/queued key for a URL: the file it is stored as."""
@@ -3034,7 +3298,7 @@ class WaybackDownloader:
         parsed = urlparse(urljoin(base_url, url))
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return None
-        return parsed._replace(fragment="").geturl()
+        return _remove_dot_segments(parsed._replace(fragment="").geturl())
 
     MAX_CONSECUTIVE_REFUSALS = 5
 
@@ -3080,6 +3344,16 @@ class WaybackDownloader:
 
     def _state_path(self) -> Path:
         return Path(self.config.output_dir) / self.STATE_FILE
+
+    def _is_own_file(self, path: Path) -> bool:
+        """True when a stored path is, or lies in a folder named as, one of the
+        tool's own files: the resume state, which would then resume a crawl
+        the archive wrote, or a temporary .part file, which the next run
+        deletes. Compared as a case-insensitive disk does."""
+        names = [_fold_name(part) for part in self._output_parts(path)]
+        return names[0] == self.STATE_FILE or any(
+            name.startswith(".wayback-archive-") and name.endswith(".part") for name in names
+        )
 
     def _state_key_out(self, key: str) -> str:
         """A visited key as the state file stores it: relative to output_dir,
@@ -3145,7 +3419,11 @@ class WaybackDownloader:
             corrupted_fonts = list(state["corrupted_fonts"])
             path_kinds = dict(state["path_kinds"])
             kind_by_path = {self._state_key_in(k): v for k, v in state["kind_by_path"].items()}
-            state["queue"] = list(state["queue"])
+            # The rules a link on a page goes through, so an edited or older
+            # state file cannot ask for more than a page can. The start URL is
+            # the one of this command, and the crawl knows it as written.
+            queue = [url if url == start_url else self._crawl_url(url, base_url) for url in list(state["queue"])]
+            state["queue"] = [url for url in queue if url]
             state["failed_urls"] = list(state["failed_urls"])
             state["files_downloaded"] = int(state["files_downloaded"])
             state["files_skipped"] = int(state["files_skipped"])
@@ -3185,7 +3463,7 @@ class WaybackDownloader:
                 print(f"  {failed_url}", flush=True)
             if len(failed_urls) > self.MAX_FAILED_URLS_SHOWN:
                 print(f"  ... and {len(failed_urls) - self.MAX_FAILED_URLS_SHOWN} more", flush=True)
-        print(f"{'=' * 70}\n", flush=True)
+        print(f"{'=' * 70}", end="\n\n", flush=True)
 
     def download(self):
         """Main download method."""
@@ -3196,7 +3474,9 @@ class WaybackDownloader:
         # A run killed outright (SIGKILL, power loss) mid-write leaves its
         # temporary file behind; the target itself was never touched.
         for stale in Path(self.config.output_dir).rglob(".wayback-archive-*.part"):
-            stale.unlink(missing_ok=True)
+            # Not a folder: 1.6.0 could store one under such a name.
+            if stale.is_symlink() or not stale.is_dir():
+                stale.unlink(missing_ok=True)
 
         # Start with the main page, or where an interrupted run of the same
         # URL stopped.
@@ -3230,8 +3510,9 @@ class WaybackDownloader:
 
         # Requests in a row that Wayback throttled or did not answer. Past
         # MAX_CONSECUTIVE_REFUSALS the run stops rather than hammer it, and
-        # those URLs go back in the queue for the next run.
-        refused: list[tuple[str, str]] = []
+        # those URLs go to the end of the queue for the next run.
+        # None stands for a refused font probe, which queued its URL already.
+        refused: list[tuple[str, str] | None] = []
         stop_reason = None
         max_files_note = None
         # The file being worked on, with the counts from before it, so an
@@ -3249,7 +3530,7 @@ class WaybackDownloader:
         print(f"Output directory: {self.config.output_dir}", flush=True)
         if self.config.max_files:
             print(f"⚠️  TEST MODE: Limited to {self.config.max_files} files", flush=True)
-        print(f"{'=' * 70}\n", flush=True)
+        print(f"{'=' * 70}", end="\n\n", flush=True)
 
         try:
             while queue:
@@ -3272,8 +3553,9 @@ class WaybackDownloader:
 
                 try:
                     local_path = self._get_local_path(url)
-                    if local_path == state_path:
-                        raise UnsafeOutputPathError("that name holds the resume state")
+                    self._require_inside_output(local_path)
+                    if self._is_own_file(local_path):
+                        raise UnsafeOutputPathError("that name is kept for this tool's own files")
                 except UnsafeOutputPathError as e:
                     # Archived content asked us to write outside OUTPUT_DIR. Skip
                     # this file and keep archiving the rest of the site.
@@ -3334,11 +3616,13 @@ class WaybackDownloader:
                                 f"Stopped: the Wayback Machine refused {len(refused)} requests in a row "
                                 f"(last: {refusal}); try again later"
                             )
-                            # Refused is not missing: the next run retries them.
-                            for refused_url, refused_key in reversed(refused):
+                            # Refused is not missing: the next run retries them,
+                            # after the rest. At the front, five captures that
+                            # are damaged for good would stop every run there.
+                            for refused_url, refused_key in [r for r in refused if r]:
                                 self.config.visited_urls.discard(refused_key)
                                 failed_urls.remove(refused_url)
-                                queue.appendleft(refused_url)
+                                queue.append(refused_url)
                             in_flight = None
                             break
                         continue
@@ -3423,9 +3707,10 @@ class WaybackDownloader:
 
                 try:
                     local_path.parent.mkdir(parents=True, exist_ok=True)
-                except OSError as e:
-                    # A name too long for the filesystem, or one already taken by
-                    # a file, costs this file only, not the rest of the run.
+                except (OSError, RecursionError) as e:
+                    # A name too long for the filesystem, one already taken by a
+                    # file, or more missing folders than mkdir can nest calls,
+                    # costs this file only, not the rest of the run.
                     files_downloaded -= 1
                     failed_urls.append(url)
                     print(f"         ⛔ Cannot store {url}: {e}", flush=True)
@@ -3473,9 +3758,7 @@ class WaybackDownloader:
                                 print(f"         Found {len(new_links)} new links to download", flush=True)
                         except Exception as e:
                             print(f"Error processing HTML for {url}: {e}")
-                            import traceback
-
-                            traceback.print_exc()
+                            _print_traceback()
                             # The raw HTML is still saved, but its links are
                             # neither rewritten nor followed: the page failed.
                             files_downloaded -= 1
@@ -3536,6 +3819,8 @@ class WaybackDownloader:
                             # while the CSS still names the real URLs. This ensures we
                             # catch corrupted fonts even if they haven't been downloaded yet
                             css = self._check_and_remove_corrupted_fonts_in_css(css, url)
+                            if self._probe_refusal:
+                                refused.append(None)
 
                             # Rewrite URLs in CSS to relative paths. A stylesheet's
                             # url() references resolve against the stylesheet's own

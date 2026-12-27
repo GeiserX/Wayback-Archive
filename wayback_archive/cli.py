@@ -3,15 +3,17 @@
 import argparse
 import os
 import sys
-import traceback
 
 from dotenv import load_dotenv
 
 from wayback_archive import __version__
 from wayback_archive.config import Config
-from wayback_archive.downloader import WaybackDownloader
+from wayback_archive.downloader import WaybackDownloader, _print_traceback, _visible
 
 DOCS_URL = "https://geiserx.github.io/Wayback-Archive/configuration/"
+
+# Connection settings that a .env may name but that are not taken from it.
+NOT_FROM_DOTENV = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE")
 
 # What each on/off option does, for --help.
 BOOL_HELP = {
@@ -110,9 +112,21 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     # Only the .env of the directory the command runs from; variables
-    # already in the environment win over it.
+    # already in the environment win over it. Only this tool's own settings
+    # are taken: a .env in a downloaded folder must not choose the proxy or
+    # the certificates of the requests.
     if os.path.isfile(".env"):
-        load_dotenv(".env")
+        before = set(os.environ)
+        try:
+            load_dotenv(".env")
+        except (OSError, ValueError) as e:
+            parser.error(f"cannot read ./.env: {_visible(str(e))}; save it as UTF-8 text")
+        foreign = set(os.environ) - before - set(Config.ENV_VARS)
+        for name in foreign:
+            del os.environ[name]
+        ignored = sorted(name for name in foreign if name.upper() in NOT_FROM_DOTENV)
+        if ignored:  # names only: a proxy address can hold a password
+            print(f"Note: {', '.join(ignored)} in ./.env is ignored; set it in the environment", file=sys.stderr)
     config = Config(**{name: value for name, value in vars(args).items() if value is not None})
 
     # Validate configuration
@@ -127,7 +141,7 @@ def main(argv=None):
             downloader = WaybackDownloader(config)
         except ValueError as e:
             # A URL that is not a Wayback address.
-            print(f"Error: {e}", file=sys.stderr, flush=True)
+            print(f"Error: {_visible(str(e))}", file=sys.stderr, flush=True)
             sys.exit(1)
         downloader.download()
     except KeyboardInterrupt:
@@ -135,11 +149,11 @@ def main(argv=None):
         sys.exit(130)
     except RuntimeError as e:
         # The run stopped: nothing was saved, or Wayback kept refusing.
-        print(f"Error: {e}", file=sys.stderr, flush=True)
+        print(f"Error: {_visible(str(e))}", file=sys.stderr, flush=True)
         sys.exit(1)
     except Exception as e:
-        print(f"Error: {e}", file=sys.stderr, flush=True)
-        traceback.print_exc()
+        print(f"Error: {_visible(str(e))}", file=sys.stderr, flush=True)
+        _print_traceback()
         sys.exit(1)
 
 

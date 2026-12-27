@@ -420,7 +420,7 @@ class TestFontProbe:
     def test_each_unquoted_font_is_probed_on_its_own(self):
         dl = self._downloader()
         dl._check_and_remove_corrupted_fonts_in_css(
-            "a{src:url(/f/a.woff2)}b{src:url(/f/b.woff)}", "http://example.com/s.css"
+            "@font-face{src:url(/f/a.woff2)}@font-face{src:url(/f/b.woff)}", "http://example.com/s.css"
         )
         probed = [url for url, _ in dl.session.calls]
         assert len(probed) == 2
