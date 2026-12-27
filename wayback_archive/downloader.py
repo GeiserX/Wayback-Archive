@@ -284,22 +284,23 @@ class WaybackDownloader:
         # 504, a read timeout): wait and retry, 0, 2, 4, 8 and 16 s apart
         # plus jitter. An archived error capture (it has memento-datetime)
         # is never retried, since Wayback replays those as such.
-        self.session.mount(
-            "https://web.archive.org/",
-            HTTPAdapter(
-                max_retries=_PoliteRetry(
-                    total=5,
-                    connect=0,
-                    read=2,
-                    other=0,
-                    status_forcelist=[429, 502, 503, 504],
-                    backoff_factor=1,
-                    backoff_jitter=1,
-                    respect_retry_after_header=True,
-                    raise_on_status=False,
-                )
-            ),
+        polite = HTTPAdapter(
+            max_retries=_PoliteRetry(
+                total=5,
+                connect=0,
+                read=2,
+                other=0,
+                status_forcelist=[429, 502, 503, 504],
+                backoff_factor=1,
+                backoff_jitter=1,
+                respect_retry_after_header=True,
+                raise_on_status=False,
+            )
         )
+        for host in self.WAYBACK_HOSTS:
+            # A redirect can lead to any of these.
+            self.session.mount(f"https://{host}/", polite)
+            self.session.mount(f"http://{host}/", polite)
         # Why the last download_file call failed when Wayback refused it:
         # "throttled" (429), "unavailable" (5xx or a read timeout after the
         # retries) or "connection" (no answer); None otherwise.
@@ -888,6 +889,10 @@ class WaybackDownloader:
             directory = os.path.dirname(path)
             base = os.path.basename(path) or "index"
             path = os.path.join(directory, base + extension) if directory else base + extension
+        elif path.endswith("/"):
+            # A folder of a CDN. Stored as a file called "dir", it would keep
+            # every file below dir/ from being stored.
+            path += "index.html"
 
         resolved = self._resolve_output_path(path)
         if resolved_kind:
@@ -1189,8 +1194,9 @@ class WaybackDownloader:
             if response.status_code != 200:
                 raise requests.exceptions.HTTPError(response=response)
             rows = response.json()
-        except Exception as e:
-            self._last_failure = self._refusal(e)
+        except Exception:
+            # Not a refusal of the file: the replay answered, and failed lookups
+            # have a limit of their own.
             self._cdx_failures += 1
             print(
                 "         ⚠️  The Wayback CDX index did not answer, so no other capture could be looked up", flush=True
@@ -1500,7 +1506,12 @@ class WaybackDownloader:
         inside the archived URL, then in the whole. A test double, not a real requests.Response, redirects nowhere."""
         if not isinstance(response, requests.Response):
             return None
-        location = requests.Session.get_redirect_target(self.session, response)
+        try:
+            location = requests.Session.get_redirect_target(self.session, response)
+        except UnicodeDecodeError:  # not UTF-8, so nobody can say which URL it means
+            response.close()
+            print("         ⚠️  Wayback redirected to an address that is not valid UTF-8, ignored", flush=True)
+            raise _RejectedResponse(response.url) from None
         if not location or not location.strip():
             return None
         capture = re.match(r"(?:(?:https?:)?//[^/]+)?/web/\d+(?:[a-z]+_)?/(?=https?://)", location, re.IGNORECASE)

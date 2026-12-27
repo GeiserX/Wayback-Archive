@@ -169,6 +169,34 @@ class TestEachHopIsChecked:
         assert len(archive.seen) == dl.MAX_REDIRECTS + 1
 
 
+class TestHopsAreAskedPolitely:
+    """The waits and retries of web.archive.org also hold where a redirect leads."""
+
+    @pytest.mark.parametrize("host", ["https://archive.org", "http://archive.org", "http://web.archive.org"])
+    @pytest.mark.parametrize("status, headers", [(429, {"Retry-After": "0"}), (503, {})])
+    def test_a_refused_hop_is_retried(self, archive, dl, host, status, headers):
+        def answer(path):
+            if path.endswith("/a.png"):
+                return 302, {"Location": host + FINAL}, b""
+            refuse = sum(seen == path for _, seen in archive.seen) == 1
+            return (status, headers, b"") if refuse else (200, {}, b"PNG")
+
+        archive.answer = answer
+        assert dl.download_file("http://example.com/a.png") == b"PNG"
+        assert len(archive.seen) == 3
+
+    def test_a_location_that_is_not_utf8_is_a_failed_file(self, archive, dl, capsys):
+        archive.answer = _redirecting("/web/2020im_/http://example.com/caf\xe9.png")  # sent as latin-1
+        closed = []
+        real = requests.Response.close
+        dl.session.hooks["response"].append(
+            lambda response, **kwargs: setattr(response, "close", lambda: closed.append(1) or real(response))
+        )
+        assert dl.download_file("http://example.com/a.png") is None
+        assert "not valid UTF-8" in capsys.readouterr().out
+        assert len(archive.seen) == 1 and closed
+
+
 class TestHopBodiesAreDropped:
     def test_a_huge_body_is_not_read_into_memory(self, archive, dl, monkeypatch):
         """10 MB in a 10 KB gzip body: requests expanded it whole, past the size cap."""

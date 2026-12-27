@@ -107,11 +107,25 @@ class TestCdnFilesStayInTheirFolder:
             ("https://static1.squarespace.com/static/x", None, "static1.squarespace.com/static/x"),
             ("https://static1.squarespace.com/static/x", "stylesheet", "static1.squarespace.com/static/x.css"),
             ("https://static1.squarespace.com/static/", "stylesheet", "static1.squarespace.com/static/index.css"),
+            ("https://static1.squarespace.com/static/", "image", "static1.squarespace.com/static/index.html"),
+            ("https://static1.squarespace.com/a%2f", None, "static1.squarespace.com/a/index.html"),
             ("https://fonts.gstatic.com/s/a%20b/v1/c.woff2", None, "fonts.gstatic.com/s/a b/v1/c.woff2"),
         ],
     )
     def test_ordinary_names_do_not_change(self, tmp_path, url, kind, stored):
         assert _downloader(tmp_path)._get_local_path(url, kind) == tmp_path / stored
+
+    def test_a_cdn_folder_and_a_file_in_it_are_both_stored(self, monkeypatch, tmp_path):
+        folder = "https://static1.squarespace.com/static/a/"
+        pages = {SITE: html(f'<img src="{folder}"><img src="{folder}b.png">'), folder: PNG, folder + "b.png": PNG}
+        run_cli(monkeypatch, pages, tmp_path)
+        assert saved(tmp_path) == [
+            "index.html",
+            "static1.squarespace.com/static/a/b.png",
+            "static1.squarespace.com/static/a/index.html",
+        ]
+        index = (tmp_path / "index.html").read_text()
+        assert 'src="static1.squarespace.com/static/a/index.html"' in index
 
     def test_a_long_name_does_not_change(self, tmp_path):
         name = _downloader(tmp_path)._get_local_path("https://static1.squarespace.com/" + "a" * 300, "stylesheet").name

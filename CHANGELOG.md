@@ -26,9 +26,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
-- Every refusal by the Wayback Machine now counts toward the stop after 5 in a row. A refusal at another timestamp after a 404, in the lookup of a better capture, or in the middle of a transfer used to mark the file as missing, so an outage could end as a "complete" run with files lost for good. When 5 requests in a row are refused, the run stops and the next run tries those files again, after the rest of the queue. They used to go first, so 5 damaged captures next to each other stopped every run at the same place.
+- Every refusal by the Wayback Machine now counts toward the stop after 5 in a row. A refusal at another timestamp after a 404, of a better capture, or in the middle of a transfer used to mark the file as missing, so an outage could end as a "complete" run with files lost for good. When 5 requests in a row are refused, the run stops and the next run tries those files again, after the rest of the queue. They used to go first, so 5 damaged captures next to each other stopped every run at the same place.
 - A transfer cut off halfway is tried again, up to two times.
 - The check for broken fonts in a stylesheet stops at the first refusal. A stylesheet with 40 fonts used to send 40 refused requests before the run could stop. The check also respects `MAX_FILES`, and no longer downloads images named in the stylesheet.
+- A refused request is also retried, with the same waits, after a redirect to `archive.org` or to an `http://` address of the Wayback Machine.
+- A redirect whose address is not valid UTF-8 costs that file only.
+- A CDN address that ends in `/` is stored as `index.html` in its folder. It used to take the folder's name, and then no file in that folder could be stored.
 - A page or stylesheet that names something other than a text encoding as its charset (`hex`, for example) is processed instead of failing.
 - A relative `url()` in a stylesheet follows its file when the file is stored under another name. `url(i.png?abc)` pointed at `i.png`, but the file is `i__q<hash>.png`.
 - A `./.env` that is not UTF-8 text is a usage error with exit code 2, not a Python traceback.

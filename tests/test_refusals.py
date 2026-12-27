@@ -35,6 +35,9 @@ def _status(code):
     return lambda url: _response(url, code)
 
 
+PNG = lambda url: _response(url, 200, b"PNG")  # noqa: E731
+
+
 def _then(first, later):
     """The capture asked for answers first, every other timestamp later."""
     return lambda url: first(url) if f"/web/{TS}" in url else later(url)
@@ -104,11 +107,25 @@ class TestEveryRefusalCounts:
         assert second and state["queue"] == [f"http://example.com/i{n}.png" for n in range(10, 15)]
 
     @pytest.mark.parametrize("cdx", [_status(429), _status(503), _down])
-    def test_a_refused_index_lookup_is_a_refusal(self, tmp_path, cdx):
-        dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path)))
+    def test_a_refused_index_lookup_is_no_refusal_of_the_file(self, tmp_path, cdx):
+        """The capture itself was served: an archived 403. Three failed lookups
+        and two refused files used to stop a run whose other files were fine."""
+        dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path / "one")))
         dl.session.get = lambda url, params=None, **kwargs: _bad_capture(_down, cdx)(url)
         assert dl.download_file("http://example.com/a.png") is None
-        assert dl._last_failure
+        assert dl._last_failure is None
+
+        def answer(url):
+            name = url.rsplit("/", 1)[-1]
+            if name in ("i3.png", "i4.png"):
+                return _status(503)(url)
+            return (
+                _bad_capture(_down, cdx)(url) if "/cdx/" in url or name in ("i0.png", "i1.png", "i2.png") else PNG(url)
+            )
+
+        error, _, state = _run(tmp_path / "two", answer)
+        assert error is None and state is None
+        assert len(list((tmp_path / "two").glob("*.png"))) == 25
 
     MISSING = {
         "404 everywhere": _status(404),
