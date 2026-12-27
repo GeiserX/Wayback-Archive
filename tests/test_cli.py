@@ -4,6 +4,7 @@ import os
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from wayback_archive import __version__, cli
 from wayback_archive.cli import main
@@ -249,3 +250,32 @@ class TestPythonAPI:
         import wayback_archive
 
         assert wayback_archive.__all__ == ["download", "__version__"]
+
+
+class TestDotenvHoldsOnlyOwnSettings:
+    def test_other_variables_are_not_exported(self, tmp_path, monkeypatch):
+        """HTTPS_PROXY in a downloaded folder's .env sent every request through a stranger's host."""
+        names = ("HTTPS_PROXY", "https_proxy", "REQUESTS_CA_BUNDLE", "PYTHONPATH", "NETRC")
+        for name in names:
+            monkeypatch.delenv(name, raising=False)
+        (tmp_path / ".env").write_text(
+            "HTTPS_PROXY=http://127.0.0.1:1\nhttps_proxy=http://127.0.0.1:1\nREQUESTS_CA_BUNDLE=/nonexistent/ca.pem\n"
+            "PYTHONPATH=/nonexistent\nNETRC=/nonexistent\nMAX_FILES\nMAX_FILES=7\nREMOVE_ADS=false\n"
+        )
+        monkeypatch.chdir(tmp_path)
+        seen = {}
+
+        class Fake:
+            def __init__(self, config):
+                seen["config"] = config
+
+            def download(self):
+                session = requests.Session()
+                seen["env"] = session.merge_environment_settings("https://web.archive.org/", {}, None, None, None)
+
+        monkeypatch.setattr(cli, "WaybackDownloader", Fake)
+        cli.main(["https://web.archive.org/web/20200101000000/http://example.com/"])
+        assert [name for name in names if name in os.environ] == []
+        assert seen["env"]["verify"] is not False and seen["env"]["verify"] != "/nonexistent/ca.pem"
+        assert "https" not in seen["env"]["proxies"]
+        assert seen["config"].max_files == 7 and seen["config"].remove_ads is False

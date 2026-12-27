@@ -5,7 +5,7 @@ import os
 import sys
 import traceback
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 from wayback_archive import __version__
 from wayback_archive.config import Config
@@ -110,9 +110,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     # Only the .env of the directory the command runs from; variables
-    # already in the environment win over it.
+    # already in the environment win over it. Only this tool's own settings
+    # are taken: a .env in a downloaded folder must not choose the proxy or
+    # the certificates of the requests.
     if os.path.isfile(".env"):
-        load_dotenv(".env")
+        for name, value in dotenv_values(".env").items():
+            if name in Config.ENV_VARS and value is not None:
+                os.environ.setdefault(name, value)
     config = Config(**{name: value for name, value in vars(args).items() if value is not None})
 
     # Validate configuration
