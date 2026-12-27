@@ -23,7 +23,6 @@
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
 
     var host = url.hostname.toLowerCase().replace(/^www\./, "");
-    var full = url.href.toLowerCase();
 
     if (host === "cloud.vast.ai" || host.endsWith(".vast.ai") || host === "vast.ai") return "vast-ai";
     if (host === "partner.pcloud.com" || host.endsWith(".pcloud.com") || host === "pcloud.com") return "pcloud";
@@ -35,11 +34,20 @@
     if (host === "buymeacoffee.com") return "buy-me-a-coffee";
     if (host === "geiserx.github.io" && url.pathname.toLowerCase().indexOf("/referrals") === 0) return "referrals-hub";
 
-    if (
-      full.indexOf("ref_id=") !== -1 ||
-      full.indexOf("referralcode=") !== -1 ||
-      full.indexOf("via=") !== -1
-    ) {
+    var sameDocument =
+      url.origin === window.location.origin &&
+      url.pathname === window.location.pathname &&
+      url.search === window.location.search;
+    if (sameDocument) return null;
+
+    var hasReferralParam = false;
+    url.searchParams.forEach(function (_value, name) {
+      var key = name.toLowerCase();
+      if (key === "ref_id" || key === "referralcode" || key === "via") {
+        hasReferralParam = true;
+      }
+    });
+    if (hasReferralParam) {
       return host;
     }
 

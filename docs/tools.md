@@ -18,7 +18,7 @@ Tools and discounts that pair well with Wayback-Archive, from an encrypted off-s
 
 ## 5-Year encrypted archive storage TCO calculator
 
-Estimate how much storage your rescued website archives will need over five years and compare one-time off-site cloud storage (**[pCloud](https://partner.pcloud.com/r/159820)**), a self-hosted home NAS (**[Unraid](https://unraid.net/pricing?via=b4de8c)**), and an always-on Linux VPS (**[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — **up to 20% off** first 12+ month plan, new customers — or **[Webdock](https://webdock.io/?via=d447af)**) to run long crawls 24/7.
+Estimate how much storage your rescued website archives will need over five years and compare one-time off-site cloud storage (**[pCloud](https://partner.pcloud.com/r/159820)**), a self-hosted home NAS (**[Unraid](https://unraid.net/pricing?via=b4de8c)**, license + drives only; excludes electricity and existing PC hardware), and an always-on Linux VPS (**[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — **up to 20% off** first 12+ month plan, new customers — or **[Webdock](https://webdock.io/?via=d447af)**) to run long crawls 24/7.
 
 <div data-storage-tco-calculator data-default-size="250" data-default-growth="100">
   <noscript>Enable JavaScript to use the interactive 5-year encrypted archive storage TCO calculator.</noscript>

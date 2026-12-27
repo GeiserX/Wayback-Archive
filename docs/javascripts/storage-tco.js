@@ -43,27 +43,33 @@
 
   function calcUnraid(totalGb) {
     var neededWithHeadroom = totalGb * 1.2;
-    var license = 49;
+    var driveCount;
     var drivesLabel;
     var drivesCost;
     if (neededWithHeadroom <= 4000) {
+      driveCount = 2;
       drivesLabel = "2× 4 TB mirrored HDDs";
       drivesCost = 180;
     } else if (neededWithHeadroom <= 8000) {
+      driveCount = 2;
       drivesLabel = "2× 8 TB mirrored HDDs";
       drivesCost = 320;
     } else if (neededWithHeadroom <= 16000) {
+      driveCount = 2;
       drivesLabel = "2× 16 TB mirrored HDDs";
       drivesCost = 560;
     } else {
       var pairs = Math.ceil(neededWithHeadroom / 16000);
-      drivesLabel = (pairs + 1) + "× 16 TB parity array";
-      drivesCost = (pairs + 1) * 280;
+      driveCount = pairs + 1;
+      drivesLabel = driveCount + "× 16 TB parity array";
+      drivesCost = driveCount * 280;
     }
+    var license = driveCount > 6 ? 109 : 49;
+    var licenseLabel = driveCount > 6 ? "Unleashed ($109)" : "Starter ($49)";
     return {
-      tier: "Starter ($49) + " + drivesLabel,
+      tier: licenseLabel + " + " + drivesLabel,
       total: license + drivesCost,
-      note: "Self-hosted NAS license + est. drives (reuses existing PC/case)",
+      note: "Self-hosted NAS license + est. drives (reuses existing PC/case; excludes electricity)",
     };
   }
 
@@ -211,7 +217,7 @@
       var total5yr = state.sizeGb + state.growthGb * 5;
       var headroom = total5yr * 1.2;
 
-      var pc = calcPcloud(total5yr);
+      var pc = calcPcloud(headroom);
       var un = calcUnraid(total5yr);
       var vps = calcVps(total5yr);
 
@@ -238,7 +244,7 @@
       } else {
         cardUnraid.classList.add("tco-calc__card--best");
         cardPcloud.classList.remove("tco-calc__card--best");
-        badgeUnraid.textContent = "Best multi-TB TCO";
+        badgeUnraid.textContent = "Best multi-TB (excl. power)";
         badgePcloud.textContent = "Off-site cloud";
       }
 
@@ -255,6 +261,9 @@
       var v = parseFloat(sizeNum.value);
       if (Number.isFinite(v) && v > 0) {
         state.sizeGb = Math.min(50000, v);
+        if (v > 50000) {
+          sizeNum.value = String(state.sizeGb);
+        }
         sizeRange.value = String(Math.min(4000, Math.max(10, state.sizeGb)));
         render();
       }
@@ -270,6 +279,9 @@
       var v = parseFloat(growthNum.value);
       if (Number.isFinite(v) && v >= 0) {
         state.growthGb = Math.min(10000, v);
+        if (v > 10000) {
+          growthNum.value = String(state.growthGb);
+        }
         growthRange.value = String(Math.min(1000, Math.max(0, state.growthGb)));
         render();
       }
