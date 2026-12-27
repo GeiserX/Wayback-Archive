@@ -134,7 +134,10 @@ class Fetcher(OutputPaths):
             params["limit"] = "-1"
         else:
             # An archived challenge can be the first row, despite its 200 status.
-            params.update(closest=self.original_datetime.strftime("%Y%m%d%H%M%S"), sort="closest", limit="5")
+            near = self.original_datetime
+            if self.config.timestamp and url == self.config.base_url:
+                near = self.config.capture_date(self.config.timestamp)  # not the bad capture that was closest to it
+            params.update(closest=near.strftime("%Y%m%d%H%M%S"), sort="closest", limit="5")
         try:
             response = self._wayback_get(self.CDX_URL, params=params, timeout=30)
             if 400 <= response.status_code < 500 and response.status_code != 429:
@@ -233,6 +236,8 @@ class Fetcher(OutputPaths):
             self._last_problem = f"no usable capture ({reason})"
             self._warn(f"The capture at {timestamp} is not usable either")
             return None
+        if served := re.search(r"/web/(\d{14})", response.url or ""):
+            timestamp = served[1]  # a redirect can lead to another date
         if not self.config.quiet:
             print(f"         Not usable at this date ({reason}); using the capture of {_day(timestamp)}", flush=True)
         if url == self.config.base_url:
@@ -625,6 +630,17 @@ class Fetcher(OutputPaths):
         response._content_consumed = True
         return response._content
 
+    @staticmethod
+    def _is_a_part(response) -> bool:
+        """True for the capture of an answer to a player that asked for a piece of the file."""
+        headers = getattr(response, "headers", {})
+        found = headers.get("Content-Range") or headers.get("x-archive-orig-content-range") or ""
+        piece = re.match(r"\s*bytes\s+(\d{1,18})-(\d{1,18})/(\d{1,18})\b", str(found), re.IGNORECASE)
+        if getattr(response, "status_code", None) != 206 or not piece:
+            return False
+        first, last, size = map(int, piece.groups())
+        return first > 0 or last + 1 < size
+
     def _body_of(self, response) -> bytes:
         """The response body, remembering the charset its Content-Type named."""
         content_type = str(getattr(response, "headers", {}).get("Content-Type") or "")
@@ -633,7 +649,7 @@ class Fetcher(OutputPaths):
         self._last_charset = match.group(1) if match else None
         self._last_guess = getattr(response, "headers", {}).get("x-archive-guessed-charset")
         self._last_final_url = getattr(response, "url", None)
-        self._last_incomplete = getattr(response, "_incomplete_gzip", False) is True
+        self._last_incomplete = getattr(response, "_incomplete_gzip", False) is True or self._is_a_part(response)
         content = response.content
         label = (self._last_charset or "").lower()
         if label.startswith("utf-16") and b"\0" in content[:4] and content[:2] not in (b"\xff\xfe", b"\xfe\xff"):

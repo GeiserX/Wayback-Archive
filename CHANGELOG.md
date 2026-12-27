@@ -12,6 +12,9 @@ All notable changes to this project are listed here. The format follows
 
 - **A Wayback address with a short date is read as the archive reads it.** `/web/2015/` gives the last capture of 2015, but the run said `Capture date: 1 January 2015`. Now it says `2015`, and the summary has the exact date. If that capture is damaged, the search for another one starts at the end of 2015 too, not in January. `--timestamp 2015` still means January 1, 2015.
 - **A copy gets all its links after a run that was killed at a bad moment.** A run could be killed after it linked its pages to files of other hosts, and before it saved its progress. The next run then took those pages for edited ones, and the rest of their files kept their web address. Pages that you edited still stay as they are.
+- **`--timestamp` takes the closest good capture also when the closest one is damaged.** The search for another one started at the damaged capture and not at the date you gave, so it could pick one that is further away.
+- **The files of a replaced start page come from the right date.** When the replacement of a damaged start page redirected to another date, the run named the wrong date and took the other files from it.
+- **A video or other file that the archive has only a piece of is counted under `Incomplete files`.** The copy was called complete.
 - **A missing list of failed files is written later.** If `.wayback-archive-failed.txt` could not be written at the end of a run, for example on a full disk, the same command writes it now. It still downloads nothing.
 
 ## [1.7.0] - 2026-12-27

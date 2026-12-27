@@ -158,6 +158,69 @@ class TestFailedList:
         assert not run.err and "Could not write" in run.out and other.read_text() == "keep"
 
 
+def index(*stamps):
+    return json.dumps([["timestamp"], *([stamp] for stamp in stamps)])
+
+
+ERROR = (404, b"error", {"Memento-Datetime": "Wed, 01 Jan 2020 00:00:00 GMT"})
+
+
+class TestReplacedCaptures:
+    @pytest.mark.parametrize("asked, near", [("20200101", "20200101000000"), (None, "20191231000000")])
+    def test_the_search_starts_at_the_date_that_was_given(self, out, asked, near):
+        """Without a date, at the newest capture."""
+        start = ORIGIN + "/"
+        site = {("20191231000000", start): ERROR, ("20200103000000", start): page("good")}
+        dl = WaybackDownloader(Config(wayback_url=start, output_dir=str(out), timestamp=asked))
+        fake, asked_index = make(site, out)[0].session.get, []
+
+        def get(url, **kwargs):
+            if url == dl.CDX_URL:
+                asked_index.append(kwargs["params"].get("closest"))
+                site[url] = (
+                    index("20191231000000", "20200103000000") if len(asked_index) > 1 else index("20191231000000")
+                )
+            return fake(url, **kwargs)
+
+        dl.session.get = get
+        dl.download()
+        assert asked_index[1:] == [near] and "good" in (out / "index.html").read_text()
+
+    def test_a_replacement_that_redirects_gives_the_date(self, out):
+        """The files of the start page come from there."""
+        start, old = ORIGIN + "/", "20180101000000"
+        site = {
+            start: ERROR,
+            WaybackDownloader.CDX_URL: index("20190101000000"),
+            ("20190101000000", start): (302, b"", {"Location": f"https://web.archive.org/web/{old}if_/{start}"}),
+            (old, start): page('<img src="/a.png">'),
+            (old, ORIGIN + "/a.png"): b"right",
+            ORIGIN + "/a.png": b"wrong",
+        }
+        run = Crawl(site, out)
+        assert run["a.png"] == "right" and "using the capture of 1 January 2018" in run.out
+
+    @pytest.mark.parametrize(
+        "status, header, value, part",
+        [
+            (206, "Content-Range", "bytes 0-9/1000", True),
+            (206, "x-archive-orig-content-range", "bytes 990-999/1000", True),
+            (206, "Content-Range", "bytes 0-9/10", False),
+            (206, "Content-Range", "bytes 0-9/*", False),
+            (206, "Content-Type", "video/mp4", False),
+            (200, "Content-Range", "bytes 0-9/1000", False),
+        ],
+    )
+    def test_a_piece_of_a_file_is_incomplete(self, out, status, header, value, part):
+        site = {
+            ORIGIN + "/": page('<video src="/a.mp4"></video>'),
+            ORIGIN + "/a.mp4": (status, b"x" * 10, {header: value}),
+        }
+        for run in (Crawl(site, out), Crawl(site, out)):
+            assert not run.err and ("1 file is incomplete" in run.out) == part
+        assert run["a.mp4"] == "x" * 10
+
+
 def test_a_run_shows_the_year_of_a_short_date(out):
     site = {ORIGIN + "/": page("x")}
     assert "\nCapture date: 2020\n" in Crawl(site, out, ts=TS[:4]).out
