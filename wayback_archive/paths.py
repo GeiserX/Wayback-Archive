@@ -105,9 +105,8 @@ class OutputPaths(UrlRules):
         Returns:
             A relative path using "/" separators that cannot escape upwards.
         """
-        # A drive letter or UNC prefix would make the later join absolute on
-        # Windows. splitdrive is a no-op on POSIX.
-        path = os.path.splitdrive(path)[1]
+        # A drive letter or UNC prefix would make the later join absolute on Windows. Neither
+        # survives: _portable_name replaces the colon and _segments drops the empty names.
         limit = max_name_bytes or self.MAX_NAME_BYTES
         return "/".join(self._portable_name(segment, limit) for segment in self._segments(path))
 
