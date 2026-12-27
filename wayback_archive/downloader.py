@@ -126,6 +126,15 @@ class _PoliteRetry(Retry):
         return super().increment(method, url, response, error, _pool, _stacktrace)
 
 
+class _ArchiveSession(requests.Session):
+    """A session that leaves redirects to _wayback_get."""
+
+    def get_redirect_target(self, resp):
+        # Even with allow_redirects=False, requests reads the whole body of an
+        # answer that has a target, whatever its size.
+        return None
+
+
 class WaybackDownloader:
     """Main downloader class for Wayback Machine archives."""
 
@@ -223,7 +232,7 @@ class WaybackDownloader:
     def __init__(self, config: Config):
         """Initialize downloader with configuration."""
         self.config = config
-        self.session = requests.Session()
+        self.session = _ArchiveSession()
         self.session.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
         # Wayback throttles with 429 and is often briefly down (502, 503,
         # 504, a read timeout): wait and retry, 0, 2, 4, 8 and 16 s apart
@@ -1158,7 +1167,7 @@ class WaybackDownloader:
             return None
         fallback_url = self._convert_to_wayback_url_with_timestamp(url, timestamp, use_iframe=is_html_page)
         try:
-            response = self._wayback_get(fallback_url, timeout=15, allow_redirects=True)
+            response = self._wayback_get(fallback_url, timeout=15)
         except Exception:
             return None
         if response.status_code != 200 or self._bad_capture_reason(response):
@@ -1214,7 +1223,7 @@ class WaybackDownloader:
         if is_html_page:
             wayback_url_if = self._convert_to_wayback_url_with_timestamp(url, use_iframe=True)
             try:
-                response = self._wayback_get(wayback_url_if, timeout=15, allow_redirects=True)
+                response = self._wayback_get(wayback_url_if, timeout=15)
                 reason = self._bad_capture_reason(response)
                 if reason:
                     return self._fetch_nearest_good_capture(url, reason, is_html_page, response)
@@ -1261,7 +1270,7 @@ class WaybackDownloader:
         # Try original timestamp first (or fallback from if_)
         wayback_url = self._convert_to_wayback_url_with_timestamp(url)
         try:
-            response = self._wayback_get(wayback_url, timeout=15, allow_redirects=True)
+            response = self._wayback_get(wayback_url, timeout=15)
             reason = self._bad_capture_reason(response)
             if reason:
                 return self._fetch_nearest_good_capture(url, reason, is_html_page, response)
@@ -1285,7 +1294,7 @@ class WaybackDownloader:
                         variant_url = self._convert_to_wayback_url_with_timestamp(
                             url, timestamp, use_iframe=is_html_page
                         )
-                        variant_response = self._wayback_get(variant_url, timeout=10, allow_redirects=True)
+                        variant_response = self._wayback_get(variant_url, timeout=10)
                         if variant_response.status_code == 429:
                             # Throttled after the retries: the other variants would be too.
                             self._last_failure = "throttled"
@@ -1339,6 +1348,8 @@ class WaybackDownloader:
 
     # Hosts a Wayback request may end on after its redirects.
     WAYBACK_HOSTS = ("web.archive.org", "archive.org")
+    # As many redirects as requests follows by default.
+    MAX_REDIRECTS = 30
     # No single file is read past this size.
     MAX_BODY_BYTES = 512 * 1024 * 1024
 
@@ -1353,19 +1364,48 @@ class WaybackDownloader:
 
     def _wayback_get(self, url: str, **kwargs):
         """GET from the Wayback Machine, paced, with the body read under the
-        size cap. Raises _RejectedResponse when a redirect left Wayback.
-
-        Only the final host and body are checked: requests reads each 3xx
-        hop's own body in full before this sees the final URL."""
+        size cap. Redirects are followed here, one by one, so that a URL on
+        another host is never asked: it raises _RejectedResponse instead."""
         self._pace()
-        response = self.session.get(url, stream=True, **kwargs)
-        final = getattr(response, "url", None)
-        if isinstance(final, str) and final and not _host_matches(final, self.WAYBACK_HOSTS):
+        for _ in range(self.MAX_REDIRECTS + 1):
+            response = self.session.get(url, stream=True, allow_redirects=False, **kwargs)
+            final = getattr(response, "url", None)
+            if isinstance(final, str) and final:
+                self._require_wayback(final, response)
+            target = self._redirect_target(response)
+            if target is None:
+                self._read_body(response)
+                return response
+            self._require_wayback(target, response)
+            self._drop_body(response)
+            url = target
+            kwargs.pop("params", None)  # they belong to the first URL only
+        raise requests.exceptions.TooManyRedirects(f"more than {self.MAX_REDIRECTS} redirects")
+
+    def _require_wayback(self, url: str, response) -> None:
+        """Raise _RejectedResponse, closing the response, unless url is on Wayback."""
+        if not (url.lower().startswith(("http://", "https://")) and _host_matches(url, self.WAYBACK_HOSTS)):
             response.close()
-            print(f"         ⚠️  Wayback redirected to another host, ignored: {final[:80]}", flush=True)
-            raise _RejectedResponse(final)
-        self._read_body(response)
-        return response
+            print(f"         ⚠️  Wayback redirected to another host, ignored: {url[:80]}", flush=True)
+            raise _RejectedResponse(url)
+
+    def _redirect_target(self, response) -> str | None:
+        """The absolute URL a 3xx answer points at, None for any other answer.
+        A test double, not a real requests.Response, redirects nowhere."""
+        if not isinstance(response, requests.Response):
+            return None
+        location = requests.Session.get_redirect_target(self.session, response)
+        return None if location is None else urljoin(response.url, location)
+
+    @staticmethod
+    def _drop_body(response) -> None:
+        """Finish with a redirect: nobody needs its body. A short one is read,
+        undecoded, so that the connection can be used again."""
+        try:
+            response.raw.read(65536, decode_content=False)
+        except Exception:
+            pass
+        response.close()
 
     def _read_body(self, response) -> bytes:
         """Read a streamed body, at most MAX_BODY_BYTES; later reads of
@@ -1640,7 +1680,7 @@ class WaybackDownloader:
             # answer it rejects, like a bad capture, says nothing about the font.
             try:
                 wayback_url = self._convert_to_wayback_url_with_timestamp(font_url)
-                response = self._wayback_get(wayback_url, timeout=5, allow_redirects=True)
+                response = self._wayback_get(wayback_url, timeout=5)
                 if response.status_code == 200 and not self._bad_capture_reason(response):
                     if self._is_corrupted_font(response.content, font_url):
                         self.corrupted_fonts.add(font_url)

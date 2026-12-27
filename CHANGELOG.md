@@ -14,6 +14,7 @@ All notable changes to this project are listed here. The format follows
 - Only this tool's own settings are read from `./.env`. A `.env` that came with a downloaded folder could set the proxy or the certificates of every request. **If your `.env` sets `HTTPS_PROXY`, `REQUESTS_CA_BUNDLE` or another variable that is not on the [Configuration](https://geiserx.github.io/Wayback-Archive/configuration/) page, set it in the environment instead.**
 - An archived file can no longer replace the saved progress of a run. A name that differs only in letter case (`.WAYBACK-ARCHIVE-STATE.JSON`) got past the check on macOS and Windows. Names of the tool's temporary `.wayback-archive-*.part` files are refused too.
 - A page, stylesheet or script of a few KB can no longer stall a run for minutes. Several patterns took time that grew with the square or the cube of a run of spaces, brackets or unclosed comments.
+- A redirect from the Wayback Machine to another host is no longer followed. The request used to go out first, and only its answer was refused. The body of a redirect is no longer read whole, so it cannot get around the 512 MiB limit.
 
 ### Fixed
 
