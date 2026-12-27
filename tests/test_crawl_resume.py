@@ -217,6 +217,45 @@ class TestSummary:
         assert "Files failed: 1" in out
         assert SITE + "/.wayback-archive-state.json" not in calls
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "/.WAYBACK-ARCHIVE-STATE.JSON",
+            "/.Wayback-Archive-State.json%20",
+            "/x/../.wayback-archive-%C5%BFtate.json",  # U+017F folds to "s"
+            "/.waybac%E2%84%AA-archive-state.json",  # U+212A folds to "k"
+            "/.way%E2%80%8Cback-archive-state.json",  # HFS+ skips U+200C
+            "/.WAYBACK-ARCHIVE-STATE.JSON/x.png",  # a folder would stop every save
+            "/.wayback-archive-1.part",
+            "/a/.wayback-archive-1.PART",
+            "/.wayback-archive-1.part/x.png",
+        ],
+    )
+    def test_no_spelling_of_the_tools_own_files_is_written(self, tmp_path, name):
+        out_dir = tmp_path / "out"
+        pages = {SITE + "/": _page(name, "/p.html"), SITE + name: b"{}", SITE + "/p.html": _page()}
+        calls, out = _run(_make_downloader(out_dir), pages)
+        assert "Files failed: 1" in out
+        assert calls == [SITE + "/", SITE + "/p.html"]
+        assert sorted(p.name for p in out_dir.iterdir()) == ["index.html", "p.html"]
+
+    @pytest.mark.parametrize("name", ["/wayback-archive-state.json", "/a/.wayback-archive-state.json", "/x.part"])
+    def test_other_names_are_still_stored(self, tmp_path, name):
+        out_dir = tmp_path / "out"
+        calls, out = _run(_make_downloader(out_dir), {SITE + "/": _page(name), SITE + name: b"{}"})
+        assert "Files failed: 0" in out
+        assert (out_dir / name[1:]).read_bytes() == b"{}"
+
+    def test_a_resumed_queue_obeys_the_rules_of_a_link(self, tmp_path):
+        out_dir = tmp_path / "out"
+        _run(_make_downloader(out_dir, max_files=1), _site(1))
+        path = out_dir / WaybackDownloader.STATE_FILE
+        state = json.loads(path.read_text())
+        state["queue"] = [SITE + "/../../save/http://other.example/", "file:///etc/passwd", None, SITE + "/p0.html"]
+        path.write_text(json.dumps(state))
+        calls, _ = _run(_make_downloader(out_dir), _site(1))
+        assert calls == [SITE + "/save/http://other.example/", SITE + "/p0.html"]
+
 
 class TestWriteFile:
     def test_a_failed_write_leaves_the_old_file_and_no_temp(self, tmp_path):

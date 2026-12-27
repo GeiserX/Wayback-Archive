@@ -12,6 +12,7 @@ All notable changes to this project are listed here. The format follows
 - A crafted link to a Google Fonts or Squarespace host can no longer place a file outside that host's folder, or replace an output folder that is a symbolic link.
 - An archived page can no longer turn the copy into a git repository, whose settings can make `git status` run a command, or change the `.git` folder of a copy you keep in git. A name that starts with `.git` or `.env` gets `_` for its dot, and a file from a CDN called exactly `HEAD` is stored as `HEAD_`. A site page called `/HEAD` or `/config` keeps its name.
 - Only this tool's own settings are read from `./.env`. A `.env` that came with a downloaded folder could set the proxy or the certificates of every request. **If your `.env` sets `HTTPS_PROXY`, `REQUESTS_CA_BUNDLE` or another variable that is not on the [Configuration](https://geiserx.github.io/Wayback-Archive/configuration/) page, set it in the environment instead.**
+- An archived file can no longer replace the saved progress of a run. A name that differs only in letter case (`.WAYBACK-ARCHIVE-STATE.JSON`) got past the check on macOS and Windows. Names of the tool's temporary `.wayback-archive-*.part` files are refused too.
 
 ## [1.6.0] - 2026-10-27
 

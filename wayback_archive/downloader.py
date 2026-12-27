@@ -3140,6 +3140,16 @@ class WaybackDownloader:
     def _state_path(self) -> Path:
         return Path(self.config.output_dir) / self.STATE_FILE
 
+    def _is_own_file(self, path: Path) -> bool:
+        """True when a stored path is, or lies in a folder named as, one of the
+        tool's own files: the resume state, which would then resume a crawl
+        the archive wrote, or a temporary .part file, which the next run
+        deletes. Compared as a case-insensitive disk does."""
+        names = [_fold_name(part) for part in path.relative_to(self.config.output_dir).parts]
+        return names[0] == self.STATE_FILE or any(
+            name.startswith(".wayback-archive-") and name.endswith(".part") for name in names
+        )
+
     def _state_key_out(self, key: str) -> str:
         """A visited key as the state file stores it: relative to output_dir,
         so the same folder named another way still resumes."""
@@ -3204,7 +3214,10 @@ class WaybackDownloader:
             corrupted_fonts = list(state["corrupted_fonts"])
             path_kinds = dict(state["path_kinds"])
             kind_by_path = {self._state_key_in(k): v for k, v in state["kind_by_path"].items()}
-            state["queue"] = list(state["queue"])
+            # The rules a link on a page goes through, so an edited or older
+            # state file cannot ask for more than a page can.
+            queue = [self._crawl_url(url, base_url) for url in list(state["queue"])]
+            state["queue"] = [url for url in queue if url]
             state["failed_urls"] = list(state["failed_urls"])
             state["files_downloaded"] = int(state["files_downloaded"])
             state["files_skipped"] = int(state["files_skipped"])
@@ -3331,8 +3344,8 @@ class WaybackDownloader:
 
                 try:
                     local_path = self._get_local_path(url)
-                    if local_path == state_path:
-                        raise UnsafeOutputPathError("that name holds the resume state")
+                    if self._is_own_file(local_path):
+                        raise UnsafeOutputPathError("that name is kept for this tool's own files")
                 except UnsafeOutputPathError as e:
                     # Archived content asked us to write outside OUTPUT_DIR. Skip
                     # this file and keep archiving the rest of the site.
