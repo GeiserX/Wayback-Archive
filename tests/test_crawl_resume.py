@@ -284,6 +284,14 @@ class TestWriteFile:
         _run(_make_downloader(out_dir), _site(1))
         assert not list(out_dir.rglob("*.part"))
 
+    def test_a_folder_named_like_a_partial_file_is_left_alone(self, tmp_path):
+        """1.6.0 could store one, and every later run then ended at its first line."""
+        folder = tmp_path / ".wayback-archive-1.part"
+        folder.mkdir()
+        (folder / "x.png").write_bytes(b"x")
+        _run(_make_downloader(tmp_path), _site(1))
+        assert (tmp_path / "p0.html").exists() and (folder / "x.png").exists()
+
 
 class TestRedirectedStart:
     OLD = "http://old.com"

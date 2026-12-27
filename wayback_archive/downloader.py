@@ -48,8 +48,9 @@ def print(message: str, file=None, end: str = "\n", flush: bool = False) -> None
 
 def _print_traceback() -> None:
     """traceback.print_exc() for an error whose text may come from the archive."""
+    # Indented: a line break in the text cannot start a line of its own.
     for line in traceback.format_exc().rstrip("\n").split("\n"):
-        print(line, file=sys.stderr)
+        print(f"  {line}", file=sys.stderr)
 
 
 def _host_matches(url: str, hosts) -> bool:
@@ -3452,7 +3453,9 @@ class WaybackDownloader:
         # A run killed outright (SIGKILL, power loss) mid-write leaves its
         # temporary file behind; the target itself was never touched.
         for stale in Path(self.config.output_dir).rglob(".wayback-archive-*.part"):
-            stale.unlink(missing_ok=True)
+            # Not a folder: 1.6.0 could store one under such a name.
+            if stale.is_symlink() or not stale.is_dir():
+                stale.unlink(missing_ok=True)
 
         # Start with the main page, or where an interrupted run of the same
         # URL stopped.

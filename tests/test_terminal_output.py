@@ -50,6 +50,8 @@ class TestTerminalOutput:
         out = _output(capsys)
         assert "Traceback" in out and "bad value \\x1b[2J" in out
         assert not _acts(out)
+        # A line break in the text starts no line that could pass for the tool's own.
+        assert "\nDownload complete!" not in out and "\n  Download complete!" in out
 
     def test_an_error_that_ends_the_run(self, tmp_path, monkeypatch, capsys):
         for error in (RuntimeError, OSError):
