@@ -182,18 +182,19 @@ class TestFontProbes:
         dl._check_and_remove_corrupted_fonts_in_css(_stylesheet(3)["http://example.com/s.css"].decode(), START)
         assert len(asked) == 3 and dl._probe_refusal is None
 
-    def test_nothing_is_probed_past_max_files(self, tmp_path):
+    @pytest.mark.parametrize("max_files, probed", [(None, 3), (4, 3), (2, 2), (1, 1)])
+    def test_only_font_rules_are_probed_and_only_up_to_max_files(self, tmp_path, max_files, probed):
+        css = ".a{background:url(/icon.svg)} /* @font-face{src:url(/old.woff)} */ .b{mask:url(/m.svg)}"
+        css += _stylesheet(3)["http://example.com/s.css"].decode()
+        dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path), max_files=max_files))
+        asked = []
+        dl.session.get = lambda url, **kwargs: asked.append(url.rsplit("/", 1)[-1]) or _response(url, 200, b"wOFF")
+        dl._check_and_remove_corrupted_fonts_in_css(css, START)
+        assert asked == [f"f{n}.woff" for n in range(probed)]
+
+    def test_nothing_is_probed_once_max_files_is_reached(self, tmp_path):
         _, asked, _ = _run(tmp_path, _status(404), _stylesheet(8), max_files=2)
         assert [url for url in asked if ".woff" in url] == []
-
-    def test_only_font_rules_are_probed(self, tmp_path):
-        pages = _stylesheet(1)
-        pages["http://example.com/s.css"] += (
-            b".a{background:url(/icon.svg)} /* @font-face{src:url(/old.woff)} */ .b{mask:url(/m.svg)}"
-        )
-        _, asked, _ = _run(tmp_path, _status(404), pages, max_files=3)
-        # The probe of f0, then its own fetch as the third and last file.
-        assert {url.rsplit("/", 1)[-1] for url in asked} == {"", "s.css", "f0.woff"}
 
 
 class _CutsBodies(http.server.BaseHTTPRequestHandler):

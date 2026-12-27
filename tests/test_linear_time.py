@@ -101,7 +101,7 @@ class TestTheSameReferencesAreFound:
 
     @pytest.mark.parametrize("url", ['url( "/x.png" )', "url( /x.png )"])
     def test_spaces_inside_a_rewritten_url(self, dl, url):
-        assert dl._rewrite_css_urls(url, BASE) == "url(../x.png)" or url == "url( /x.png )"
+        assert dl._rewrite_css_urls(url, BASE) == "url(../x.png)"
 
     @pytest.mark.parametrize("src", ['url( "bad.woff" )', "url(bad.woff )", 'url( " bad.woff")'])
     def test_a_corrupted_font_is_dropped(self, dl, src):

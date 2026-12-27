@@ -1,7 +1,8 @@
 """A Wayback Machine behind the real requests session, for tests of hostile pages.
 
 It answers prepared requests, so a URL is seen exactly as it would go on the
-wire: quoted, and with its dot segments resolved.
+wire: quoted, and with "%2E" turned into ".". Dot segments are left in: a real
+server, or a proxy before it, would resolve them.
 """
 
 import io

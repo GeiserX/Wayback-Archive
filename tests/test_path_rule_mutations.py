@@ -22,6 +22,7 @@ MUTANTS = [
     ("crawled URLs keep dot segments", 'return _remove_dot_segments(parsed._replace(fragment="").geturl())', 'return parsed._replace(fragment="").geturl()', f"{PATHS}::TestDotSegments"),
     ("normalized URLs keep dot segments", "return _remove_dot_segments(url_normalized)", "return url_normalized", f"{PATHS}::TestDotSegments"),
     ("%2e is not a dot", r'r"(?:\.|%2e){1,2}"', r'r"(?:\.){1,2}"', f"{PATHS}::TestDotSegments"),
+    ("%2E is not a dot", r'r"(?:\.|%2e){1,2}", re.IGNORECASE', r'r"(?:\.|%2e){1,2}"', f"{PATHS}::TestDotSegments"),
     ("the output folder can be a target", "if not resolved.startswith(root + os.sep):", "if resolved != root and not resolved.startswith(root + os.sep):", CDN),
     ("CDN paths are not made safe alone", "safe = self._sanitize_output_relpath(path, sys.maxsize)", 'safe = path.strip("/")', CDN),
     ("a file may be called HEAD", '_fold_name(posixpath.basename(relative)) == "head"', "False", NAMES),

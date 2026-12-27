@@ -30,6 +30,8 @@ class TestDotSegments:
             ("http://h/a/b/../c.png", "http://h/a/c.png"),
             ("http://h/../../x", "http://h/x"),
             ("http://h/%2e%2E/.%2e/x", "http://h/x"),
+            ("http://h/a/%2E%2E/x", "http://h/x"),
+            ("http://h/a/%2e%2e/x", "http://h/x"),
             ("http://h/a/./b/.", "http://h/a/b/"),
             ("http://h/a/b/..", "http://h/a/"),
             ("http://h/..", "http://h/"),
@@ -57,13 +59,14 @@ class TestDotSegments:
     def test_no_link_leaves_the_site_it_names(self):
         """Every mix of three hostile segments, as requests sends it."""
         dl = _downloader()
-        parts = ["..", ".", "%2e%2E", ".%2e", "%252e%252e", "..;x", "", "a", "..\\..", "a%2f..%2f..", "save"]
+        parts = ["..", ".", "%2e%2E", "%2E%2E", ".%2e", "%252e%252e", "..;x", "", "a", "..\\..", "a%2f..%2f..", "save"]
         for mix in itertools.product(parts, repeat=3):
             url = SITE + "/".join(mix)
             for asked in (dl._crawl_url(url, SITE), dl._normalize_url(url, SITE)):
                 wire = requests.Request("GET", dl._convert_to_wayback_url_with_timestamp(asked)).prepare().url
                 match = CAPTURE.match(wire)
                 assert match and match.group(1).startswith(SITE), (url, wire)
+                assert not {".", ".."} & set(wire.split("/")), (url, wire)
 
     def test_a_page_cannot_choose_another_archive_page(self, monkeypatch, tmp_path):
         out = tmp_path / "out"
