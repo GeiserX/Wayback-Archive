@@ -72,13 +72,13 @@ On macOS or Linux:
 mkdir -p output
 docker run --rm --user "$(id -u):$(id -g)" \
   -v "$PWD/output:/output" \
-  drumsergio/wayback-archive:1.7.0 --max-files 50 \
+  drumsergio/wayback-archive:1.7.1 --max-files 50 \
   "https://web.archive.org/web/20051231235226/http://www.python.org/"
 ```
 
 Then open `output/index.html`. The first line and `--user` make the files yours. Without them, Docker on Linux makes a folder that the container cannot write to.
 
-Settings can also be environment variables, such as `-e MAX_FILES=50`. Tags are the release version (`1.7.0`) and its minor line (`1.7`). There is no `latest`.
+Settings can also be environment variables, such as `-e MAX_FILES=50`. Tags are the release version (`1.7.1`) and its minor line (`1.7`). There is no `latest`.
 
 ## From source
 

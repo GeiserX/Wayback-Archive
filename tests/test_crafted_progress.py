@@ -169,3 +169,23 @@ def test_the_progress_file_names_a_shared_file_once(tmp_path):
     state = json.loads(text)
     assert len(state["external_links"]) == 30 and len(state["external_refs"]) == 50
     assert len(text) < 60_000
+
+
+def test_a_place_beyond_the_file_does_not_stop_the_run(tmp_path):
+    """The next place is counted from the ones before it, and must stay a number that can be saved."""
+
+    def change(state):
+        state["external_refs"] = [[ORIGIN + "/", "x" * 16], [EXTERNAL, "y"]]
+        state["external_links"] = {"big.html": entry(b"a" * 100, (0, 0, 0), ((1 << 64) - 5, 0, 1))}
+        state["visited"].append("big.html")
+
+    run = resume(tmp_path, change, lambda: (tmp_path / "big.html").write_bytes(b"a" * 100))
+    assert not run.err and "Could not link" in run.out
+    assert (tmp_path / "big.html").read_bytes() == b"a" * 100
+
+
+def test_half_a_character_in_an_address_makes_the_file_damaged(tmp_path):
+    def change(state):
+        state["external_refs"] = [["http://a.test/\ud800.png", "x.png"]]
+
+    assert "damaged" in str(resume(tmp_path, change).err)

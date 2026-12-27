@@ -6,6 +6,25 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-27
+
+You can go on with an unfinished copy of 1.7.0. After that, 1.7.0 itself may not go on with it any more.
+
+### Fixed
+
+- **A Wayback address with a short date is read as the archive reads it.** `/web/2015/` gives the capture closest to the end of 2015, but the run said `Capture date: 1 January 2015`. Now it says `2015`, and the summary has the exact date. If that capture is damaged, the search for another one starts at the end of 2015 too, not in January. `--timestamp 2015` still means January 1, 2015.
+- **A copy gets all its links after a run that was killed at a bad moment.** A run could be killed after it linked its pages to files of other hosts, and before it saved its progress. The next run then took those pages for edited ones, and the rest of their files kept their web address. Pages that you edited still stay as they are.
+- **`--timestamp` takes the closest good capture also when the closest one is damaged.** The search for another one started at the damaged capture and not at the date you gave, so it could pick one that is further away.
+- **The files of a replaced start page come from the right date.** When the replacement of a damaged start page redirected to another date, the run named the wrong date and took the other files from it.
+- **A video or other file that the archive has only a piece of is counted under `Incomplete files`.** The copy was called complete.
+- **A stylesheet or picture of another host whose address ends in `/?` and a query gets the right file type.** It was saved as `.html`, so browsers could ignore it, and the pictures of such a stylesheet were missing.
+- **`--make-www` reads `WWW.` in capital letters.** Links with it led nowhere, and their pictures failed. The same holds for `--make-non-www`.
+- **A page that names its old charset with a space, as in `charset = windows-1251`, is no longer garbled.**
+- **A site icon without a file type keeps its type with `--single-page` and `--stay-in-path`.** It was saved as `.html`.
+- **`-o .` keeps both pages when their names differ only in capital letters.** With `/About.html` and `/about.html`, one replaced the other on most macOS and Windows disks, and the copy was called complete. Other folders had the right names.
+- **A missing list of failed files is written later.** If `.wayback-archive-failed.txt` could not be written at the end of a run, for example on a full disk, the same command writes it now, with `--no-fresh` in place of `--fresh`. It still downloads nothing. In the same way it removes an old list.
+- **Dates near now are counted in UTC,** as in the archive, and not in the time zone of your computer.
+
 ## [1.7.0] - 2026-12-27
 
 ### Before you upgrade from 1.6
@@ -223,7 +242,8 @@ Runs that end well:
 
 This changelog omits releases before 1.4.3.
 
-[Unreleased]: https://github.com/GeiserX/Wayback-Archive/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/GeiserX/Wayback-Archive/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/GeiserX/Wayback-Archive/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/GeiserX/Wayback-Archive/compare/v1.5.0...v1.6.0

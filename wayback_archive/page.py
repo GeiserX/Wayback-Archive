@@ -1072,7 +1072,7 @@ class PageRewriter(StylesheetRewriter, FileContent):
                         link["href"] = normalized_url + self._fragment_of(href)
                         continue
                 elif kind == "asset" and (self.config.single_page or self.config.stay_in_path):
-                    kind = "media"
+                    kind = "image" if "icon" in _attr_text(link, "rel").lower() else "media"
                 link["href"] = self._page_link(normalized_url, kind, page_url, self._fragment_of(href))
 
                 links_to_follow.append(normalized_url)
@@ -1305,10 +1305,16 @@ class PageRewriter(StylesheetRewriter, FileContent):
     def _declare_utf8(soup: BeautifulSoup) -> None:
         """Say that the page is UTF-8 when it names no charset; bs4 corrects one that is there."""
         for meta in soup.find_all("meta"):
-            if meta.get("charset") or (
-                _attr_text(meta, "http-equiv").strip().lower() == "content-type"
-                and "charset=" in _attr_text(meta, "content").lower().replace(" ", "")
-            ):
+            if meta.get("charset"):
+                return
+            content = _attr_text(meta, "content")
+            if _attr_text(
+                meta, "http-equiv"
+            ).strip().lower() == "content-type" and "charset=" in content.lower().replace(" ", ""):
+                # The one spelling that browsers read and bs4 does not.
+                fixed = re.sub(r"charset\s+=[^;]*", "charset=utf-8", content, flags=re.I)
+                if fixed != content:
+                    meta["content"] = fixed
                 return
         if soup.html is None:
             return

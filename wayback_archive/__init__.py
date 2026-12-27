@@ -4,7 +4,7 @@ TYPE_CHECKING = False  # typing has the same name, but this module imports nothi
 if TYPE_CHECKING:
     from wayback_archive.result import DownloadResult
 
-__version__ = "1.7.0"
+__version__ = "1.7.1"
 __all__ = ["download", "__version__"]
 
 

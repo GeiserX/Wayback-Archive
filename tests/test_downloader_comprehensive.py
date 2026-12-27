@@ -1,7 +1,7 @@
 """Comprehensive tests for downloader module to achieve 90%+ coverage."""
 
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -57,7 +57,7 @@ class TestParseWaybackUrl:
     def test_short_timestamp_padded(self):
         """Short timestamps get zero-padded."""
         dl = _make_downloader("https://web.archive.org/web/2025/http://example.com/")
-        assert dl.original_datetime == datetime(2025, 1, 1)
+        assert dl.original_datetime == datetime(2025, 12, 31, 23, 59, 59)
 
     def test_invalid_url_raises(self):
         """Invalid Wayback URL format raises ValueError."""
@@ -70,7 +70,7 @@ class TestParseWaybackUrl:
         """If timestamp can't be parsed, falls back to current time."""
         # This uses a timestamp that will fail datetime parsing via the regex path
         dl = _make_downloader("https://web.archive.org/web/99999999999999/http://example.com/")
-        assert abs((dl.original_datetime - datetime.now()).total_seconds()) < 60
+        assert abs((dl.original_datetime - datetime.now(timezone.utc).replace(tzinfo=None)).total_seconds()) < 60
 
 
 # ===================================================================

@@ -108,10 +108,10 @@ class StylesheetRewriter(Blocklist, Fetcher):
         file = self._tracking_key(url)
         return file in self.config.visited_urls and os.path.isfile(file)
 
-    def _settle_marks(self, text: str) -> tuple[str, list[tuple[int, int, str, str]]]:
+    def _settle_marks(self, text: str) -> tuple[str, list[tuple[int, int, str, str, str]]]:
         """The text with the addresses in place of the marks, or the links to files that are
-        saved already, and where each address is: [position, length, URL, link], counted
-        in bytes of the saved file."""
+        saved already, and where each address is: [position, length, URL, link, address as
+        written], counted in bytes of the saved file."""
         parts: list[str] = []
         places = []
         saved: dict[str, bool] = {}
@@ -133,7 +133,7 @@ class StylesheetRewriter(Blocklist, Fetcher):
             size += len(before.encode("utf-8", "replace"))
             length = len(written.encode("utf-8", "replace"))
             if not saved[url]:
-                places.append((size, length, url, link))
+                places.append((size, length, url, link, written))
             parts += [before, written, quote]
             size += length + len(quote)
         return "".join([*parts, text[end:]]), places

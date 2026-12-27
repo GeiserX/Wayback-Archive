@@ -1,5 +1,6 @@
 """The state of one run, and the Wayback URL it starts from."""
 
+import calendar
 import os
 import random
 import re
@@ -7,7 +8,7 @@ import time
 import urllib.parse
 from array import array
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from time import sleep as _sleep
 from urllib.parse import unquote
 
@@ -21,6 +22,11 @@ from wayback_archive import __version__
 from wayback_archive.address import _remove_dot_segments, urlparse
 from wayback_archive.config import WAYBACK_URL, Config
 from wayback_archive.terminal import print
+
+
+def _utc_now() -> datetime:
+    """Now, in the time that the archive counts in."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class SettingsError(RuntimeError):
@@ -160,7 +166,7 @@ class DownloaderBase:
         # address that waits for its file its position, its length and its number in
         # _external_refs, one after the other. A shop names the same files on every page.
         self._external_links: dict[str, tuple[str, array[int]]] = {}
-        self._external_refs: dict[tuple[str, str], int] = {}  # (URL, link): number
+        self._external_refs: dict[tuple[str, str, str], int] = {}  # (URL, link, address as written): number
         # The address each stored file was first named for (see _own_name).
         self._names: dict[str, str] = {}
         # Looked up once instead of for every link: (output_dir, page, folder of
@@ -264,6 +270,7 @@ class DownloaderBase:
         match = WAYBACK_URL.match(address)
         if match:
             timestamp, url = match.groups()
+            timestamp = timestamp[:14]  # a date has no more
             # Wayback accepts "HTTPS://Host" and "https:/host" (a browser or a
             # proxy collapsed the double slash); read both as the site URL.
             scheme = re.match(r"(https?):/+", url, re.IGNORECASE)
@@ -331,32 +338,36 @@ class DownloaderBase:
         if timestamp is None:
             # download() looks a capture up, after checking for an unfinished run.
             self.original_timestamp = ""
-            self.original_datetime = (
-                Config.capture_date(self.config.timestamp) if self.config.timestamp else datetime.now()
-            )
+            self.original_datetime = Config.capture_date(self.config.timestamp) if self.config.timestamp else _utc_now()
             return
         if self.config.timestamp:
             raise ValueError("This Wayback address already has a date in it. Leave out --timestamp.")
         # Store original timestamp for timeframe fallback
         self.original_timestamp = timestamp
         # Parse timestamp to datetime for timeframe calculations. A short
-        # timestamp (a year, a year and month) is valid Wayback input and
-        # means the start of that period, so pad it with the earliest
-        # valid month, day and time rather than zeros.
-        padded = timestamp[:14] + "00000101000000"[len(timestamp[:14]) :]
+        # timestamp (a year, a year and month) is valid Wayback input, and the
+        # archive serves the capture closest to the end of that period.
         try:
-            if len(timestamp) < 4:
-                raise ValueError(timestamp)
-            self.original_datetime = self._in_archive_time(datetime.strptime(padded, "%Y%m%d%H%M%S"))
+            self.original_datetime = self._in_archive_time(self._period_end(timestamp))
         except ValueError:
             # Not a date (/web/2/, /web/99999999999999/): Wayback serves
             # the latest capture, so search around now.
-            self.original_datetime = datetime.now()
+            self.original_datetime = _utc_now()
+
+    @staticmethod
+    def _period_end(timestamp: str) -> datetime:
+        """The last second of a year, month, day, hour or minute. ValueError when it is no date."""
+        if len(timestamp) not in range(4, 15, 2):
+            raise ValueError(timestamp)
+        padded = timestamp + "99991231235959"[len(timestamp) :]
+        if len(timestamp) < 8:
+            padded = f"{padded[:6]}{calendar.monthrange(int(padded[:4]), int(padded[4:6]))[1]}235959"
+        return datetime.strptime(padded, "%Y%m%d%H%M%S")
 
     @staticmethod
     def _in_archive_time(when: datetime) -> datetime:
         """The nearest date that can have captures, so that days can be added to it."""
-        return min(datetime.now(), max(datetime(1996, 1, 1), when))
+        return min(_utc_now(), max(datetime(1996, 1, 1), when))
 
     @staticmethod
     def _site_host(netloc: str) -> str:

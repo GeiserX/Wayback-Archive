@@ -428,13 +428,13 @@ class WaybackDownloader(PageRewriter, Summary):
             return False
         return True
 
-    def _note_external_links(self, path: Path, text: str, places: list[tuple[int, int, str, str]]) -> None:
+    def _note_external_links(self, path: Path, text: str, places: list[tuple[int, int, str, str, str]]) -> None:
         self._external_links.pop(str(path), None)
         if places:
             digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
             numbers = array("Q")
-            for position, length, url, link in places:
-                number = self._external_refs.setdefault((url, link), len(self._external_refs))
+            for position, length, url, link, written in places:
+                number = self._external_refs.setdefault((url, link, written), len(self._external_refs))
                 numbers.extend((position, length, number))
             self._external_links[str(path)] = digest, numbers
 
@@ -446,15 +446,38 @@ class WaybackDownloader(PageRewriter, Summary):
         name = self._encode_link_path(self._get_local_path(url).name)
         return posixpath.join(posixpath.dirname(path.group()), name) + link[path.end() :]
 
+    def _before_linking(
+        self, data: bytes, digest: str, places: "array[int]", links: list[bytes], written: list[bytes]
+    ) -> bytes | None:
+        """A file as the progress knows it, from what a run made of it that was killed before it
+        saved its progress: some addresses are links by now. None when anything else differs."""
+        parts = []
+        end = moved = size = 0
+        for position, length, number in zip(*[iter(places)] * 3, strict=True):
+            at, address = position + moved, written[number]
+            found = next((t for t in sorted((address, links[number]), key=len)[::-1] if data.startswith(t, at)), None)
+            size += len(address)
+            # The addresses of an edited progress file can be of any size.
+            if found is None or len(address) != length or at < end or size > 10 * len(data) + 100_000:
+                return None
+            parts += [data[end:at], address]
+            end = at + len(found)
+            moved += len(found) - length
+        before = b"".join([*parts, data[end:]])
+        return before if hashlib.sha256(before).hexdigest() == digest else None
+
     def _link_external_files(self) -> None:
         """Point the saved pages and stylesheets at the files of other hosts, and the
         pictures named by their answer, that are saved by now. The others keep their
         address, and a resumed run links those it gets. A file that somebody edited
         stays as it is."""
+        written = [address.encode("utf-8", "replace") for _, _, address in self._external_refs]
+        named = [
+            self._link_to_stored_name(url, link).encode("utf-8", "replace") for url, link, _ in self._external_refs
+        ]
         # The link of each file that is saved, None for the others.
         links = [
-            self._link_to_stored_name(url, link).encode("utf-8", "replace") if self._is_saved(url) else None
-            for url, link in self._external_refs
+            link if self._is_saved(url) else None for link, (url, _, _) in zip(named, self._external_refs, strict=True)
         ]
         for name, (digest, places) in list(self._external_links.items()):
             path = Path(name)
@@ -465,10 +488,16 @@ class WaybackDownloader(PageRewriter, Summary):
                     continue
                 data = path.read_bytes()
                 if hashlib.sha256(data).hexdigest() != digest:
-                    continue
+                    before = self._before_linking(data, digest, places, named, written)
+                    if before is None:
+                        continue
+                    data = before
                 parts, waiting = [], array("Q")
                 end = size = 0
                 for position, length, number in zip(*[iter(places)] * 3, strict=True):
+                    # A link is about as long as its address. Only an edited progress file asks for more.
+                    if size + position - end > 10 * len(data) + 100_000:
+                        raise ValueError("the progress file does not fit it")
                     text = links[number]
                     if text is None:
                         text = data[position : position + length]
@@ -476,7 +505,6 @@ class WaybackDownloader(PageRewriter, Summary):
                     parts += [data[end:position], text]
                     size += position - end + len(text)
                     end = position + length
-                # A link is about as long as its address. Only an edited progress file asks for more.
                 if size > 10 * len(data) + 100_000:
                     continue
                 data = b"".join([*parts, data[end:]])
@@ -574,7 +602,7 @@ class WaybackDownloader(PageRewriter, Summary):
             f"The copy of {self._start_url} in {self.config.output_dir} is "
             + f"{self._finished_title(len(state['failed'])) or 'complete'}. "
             + (f"It was captured on {captured}. " if (captured := self._captured()) else "")
-            + "Nothing was downloaded or changed. Use --fresh to download it again.",
+            + "Nothing was downloaded. Use --fresh to download it again.",
             flush=True,
         )
         for line in [
@@ -584,6 +612,7 @@ class WaybackDownloader(PageRewriter, Summary):
             self._open_line(),
         ]:
             print(line, flush=True)
+        self._keep_failed_list(state["failed"], again=True)
         return DownloadResult(state["files_downloaded"], state["failed"], 0, self._start_date(), start_page)
 
     def _require_writable(self) -> None:

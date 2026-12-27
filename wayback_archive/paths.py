@@ -225,7 +225,8 @@ class OutputPaths(UrlRules):
 
     def _name_key(self, file: Path | str) -> str:
         """The key of a file in _names: Photo.jpg and photo.jpg are one file on many disks."""
-        root = len(str(Path(self.config.output_dir)))
+        folder = str(Path(self.config.output_dir))
+        root = 0 if folder == "." else len(folder)  # Path leaves "./" out
         # Each name alone: _fold_name reads the start only.
         return str(file)[:root] + os.sep.join(map(_fold_name, str(file)[root:].split(os.sep)))
 
@@ -236,6 +237,10 @@ class OutputPaths(UrlRules):
         from the rules above, and /A.png has that of /a.png on many disks. The
         first one keeps it and the other gets a hash.
         """
+        # 1.7.0 kept the first letter as it was with -o ".", and its pages have links to that name.
+        folder, name = str(Path(self.config.output_dir)), str(file)
+        if folder == "." and self._names.get(name[:1] + self._name_key(name[1:])) == address:
+            return file
         stem, extension = posixpath.splitext(file.name)
         digest = hashlib.sha1(address.encode("utf-8", "surrogatepass"))
         while self._names.setdefault(self._name_key(file), address) != address:
@@ -441,7 +446,7 @@ class OutputPaths(UrlRules):
         # one of the site: a web server must not run a saved photo.php.
         host = self._other_host(url)
         if host:
-            path, kind, _, address = self._cdn_path(parsed._replace(netloc=host), kind)
+            path, kind, _, address = self._cdn_path(parsed._replace(netloc=host), kind, index="index")
             return self._place_in_output(path, kind, self.DEFAULT_EXTENSION, address)
 
         url_path, params = self._path_and_params(parsed)
@@ -480,12 +485,12 @@ class OutputPaths(UrlRules):
     def _is_saved_page(self, path: str) -> bool:
         return str(self._resolve_output_path(path + ".html")) in self.config.visited_urls
 
-    def _cdn_path(self, parsed, kind: str | None) -> tuple[str, str | None, str, str]:
+    def _cdn_path(self, parsed, kind: str | None, index: str = "index.html") -> tuple[str, str | None, str, str]:
         """Where a CDN file goes, for _place_in_output: always inside the folder named after its host.
 
         The URL path is made safe on its own, before the host goes in front:
         together, a "%2f..%2f.." in it climbed out of the host's folder. A
-        path with nothing left is index.html. The query names the file as
+        path with nothing left is called index. The query names the file as
         anywhere else: ?format=100w and ?format=800w are two images.
         """
         url_path, params = self._path_and_params(parsed)
@@ -493,11 +498,11 @@ class OutputPaths(UrlRules):
         # No length limit here: _resolve_output_path shortens the final name.
         safe = self._sanitize_output_relpath(path, sys.maxsize)
         if not safe:
-            name = "index.html"
+            name = index
         elif not path.endswith("/"):
             name = safe
         else:
-            name = safe + ("/index.html" if parsed.query or params else "/")
+            name = safe + (f"/{index}" if parsed.query or params else "/")
         address = self._address_of(url_path)
         if not safe or path.endswith("/"):
             address = posixpath.join(address, "index.html")

@@ -183,7 +183,8 @@ class Storage(OutputPaths):
         if self._deferred_stylesheets:
             state["deferred_stylesheets"] = self._deferred_stylesheets
         if self._external_links:
-            state["external_refs"] = list(self._external_refs)
+            # The address as written, only where it differs from the URL.
+            state["external_refs"] = [ref[: 2 + (ref[2] != ref[0])] for ref in self._external_refs]
             state["external_links"] = {
                 self._state_key_out(k): (digest, places.tolist())
                 for k, (digest, places) in self._external_links.items()
@@ -463,7 +464,11 @@ class Storage(OutputPaths):
             path_kinds = dict(state["path_kinds"])
             kind_by_path = {self._state_key_in(k): v for k, v in state["kind_by_path"].items()}
             names = {self._state_key_in(k): v for k, v in state["names"].items()}
-            external_refs = {(str(url), str(link)): n for n, (url, link) in enumerate(state.get("external_refs", []))}
+            external_refs = {
+                (str(url), str(link), str(written[0]) if written else str(url)): n
+                for n, (url, link, *written) in enumerate(state.get("external_refs", []))
+            }
+            "".join(url for url, _, _ in external_refs).encode("utf-8")  # as above
             external_links = {
                 self._state_key_in(name): (str(digest), array("Q", places))
                 for name, (digest, places) in dict(state.get("external_links", {})).items()
