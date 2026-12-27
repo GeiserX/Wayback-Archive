@@ -8,7 +8,7 @@ import posixpath
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlparse
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlparse, urlsplit
 
 import requests
 from bs4 import BeautifulSoup, Comment, Tag
@@ -45,6 +45,33 @@ def _host_matches(url: str, hosts) -> bool:
         return False
     host = (hostname or "").lower().removesuffix(".")
     return bool(host) and any(host == h or host.endswith("." + h) for h in hosts)
+
+
+_DOT_SEGMENT = re.compile(r"(?:\.|%2e){1,2}", re.IGNORECASE)
+
+
+def _remove_dot_segments(url: str) -> str:
+    """Resolve "." and ".." in the URL's path, "%2e" spellings included (RFC
+    3986 section 5.2.4), as a browser does before it asks for the URL.
+
+    Left in, they would be resolved only after the URL is appended to
+    https://web.archive.org/web/<timestamp>/, where ".." climbs out of the
+    archived site into another site's capture or another archive.org page.
+    """
+    # Not urlparse: it cuts ";x" off the last segment, so "..;x" would read as "..".
+    parts = urlsplit(url)
+    segments = parts.path.split("/")
+    if segments[0] or not any(_DOT_SEGMENT.fullmatch(segment) for segment in segments):
+        return url
+    kept: list[str] = []
+    for segment in segments[1:]:
+        if not _DOT_SEGMENT.fullmatch(segment):
+            kept.append(segment)
+        elif kept and segment.lower().replace("%2e", ".") == "..":
+            kept.pop()
+    if _DOT_SEGMENT.fullmatch(segments[-1]):
+        kept.append("")  # "/a/.." is the folder "/"
+    return parts._replace(path="/" + "/".join(kept)).geturl()
 
 
 def _attr_text(tag: Tag, name: str) -> str:
@@ -612,7 +639,7 @@ class WaybackDownloader:
         # _get_local_path decides whether it names a different file.
         url_normalized = parsed._replace(fragment="").geturl()
 
-        return url_normalized
+        return _remove_dot_segments(url_normalized)
 
     # Path separators to split on. Backslash is included because Windows
     # resolves it as a separator, so a percent-decoded "\\" must not survive
@@ -3034,7 +3061,7 @@ class WaybackDownloader:
         parsed = urlparse(urljoin(base_url, url))
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return None
-        return parsed._replace(fragment="").geturl()
+        return _remove_dot_segments(parsed._replace(fragment="").geturl())
 
     MAX_CONSECUTIVE_REFUSALS = 5
 
