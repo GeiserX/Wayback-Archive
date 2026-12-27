@@ -19,6 +19,7 @@ All notable changes to this project are listed here. The format follows
 - **`--make-www` reads `WWW.` in capital letters.** Links with it led nowhere, and their pictures failed. The same holds for `--make-non-www`.
 - **A page that names its old charset with a space, as in `charset = windows-1251`, is no longer garbled.**
 - **A site icon without a file type keeps its type with `--single-page` and `--stay-in-path`.** It was saved as `.html`.
+- **`-o .` keeps both pages when their names differ only in capital letters.** With `/About.html` and `/about.html`, one replaced the other on most macOS and Windows disks, and the copy was called complete. Other folders had the right names.
 - **A missing list of failed files is written later.** If `.wayback-archive-failed.txt` could not be written at the end of a run, for example on a full disk, the same command writes it now, with `--no-fresh` in place of `--fresh`. It still downloads nothing. In the same way it removes an old list.
 - **Dates near now are counted in UTC,** as in the archive, and not in the time zone of your computer.
 

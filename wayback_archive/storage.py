@@ -468,6 +468,7 @@ class Storage(OutputPaths):
                 (str(url), str(link), str(written[0]) if written else str(url)): n
                 for n, (url, link, *written) in enumerate(state.get("external_refs", []))
             }
+            "".join(url for url, _, _ in external_refs).encode("utf-8")  # as above
             external_links = {
                 self._state_key_in(name): (str(digest), array("Q", places))
                 for name, (digest, places) in dict(state.get("external_links", {})).items()

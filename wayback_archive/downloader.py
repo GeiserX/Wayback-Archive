@@ -495,6 +495,9 @@ class WaybackDownloader(PageRewriter, Summary):
                 parts, waiting = [], array("Q")
                 end = size = 0
                 for position, length, number in zip(*[iter(places)] * 3, strict=True):
+                    # A link is about as long as its address. Only an edited progress file asks for more.
+                    if size + position - end > 10 * len(data) + 100_000:
+                        raise ValueError("the progress file does not fit it")
                     text = links[number]
                     if text is None:
                         text = data[position : position + length]
@@ -502,7 +505,6 @@ class WaybackDownloader(PageRewriter, Summary):
                     parts += [data[end:position], text]
                     size += position - end + len(text)
                     end = position + length
-                # A link is about as long as its address. Only an edited progress file asks for more.
                 if size > 10 * len(data) + 100_000:
                     continue
                 data = b"".join([*parts, data[end:]])
