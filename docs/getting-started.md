@@ -69,10 +69,10 @@ docker run --rm \
   -e WAYBACK_URL="https://web.archive.org/web/20051231235226/http://www.python.org/" \
   -e MAX_FILES=50 \
   -v "$PWD/output:/output" \
-  drumsergio/wayback-archive:1.6.0
+  drumsergio/wayback-archive:1.6.1
 ```
 
-Tags are the release version (`1.6.0`) and its minor line (`1.6`); there is no `latest`.
+Tags are the release version (`1.6.1`) and its minor line (`1.6`); there is no `latest`.
 
 The container runs as an unprivileged user (uid 1000). On Linux, create `output` before the run (Docker would create it owned by root) and add `--user "$(id -u):$(id -g)"` so the files belong to you.
 

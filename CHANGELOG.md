@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-27
+
 ### Security
 
 - **Copies made with 1.6.0 or older are not cleaned, and running 1.6.1 over them does not clean them either.** A file called `HEAD` or a `.git` folder inside such a copy came from the archived site. Delete the copy, or that file, before you run git in it. Do not finish an interrupted 1.6.0 run: start again in a new folder.
@@ -140,7 +142,8 @@ All notable changes to this project are listed here. The format follows
 
 This changelog omits releases before 1.4.3.
 
-[Unreleased]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/GeiserX/Wayback-Archive/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/GeiserX/Wayback-Archive/compare/v1.4.6...v1.5.0
 [1.4.6]: https://github.com/GeiserX/Wayback-Archive/compare/v1.4.5...v1.4.6
