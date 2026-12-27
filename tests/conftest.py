@@ -4,6 +4,7 @@ import sys
 
 import pytest
 
+_real_getaddrinfo = socket.getaddrinfo
 _real_connect = socket.socket.connect
 _real_connect_ex = socket.socket.connect_ex
 
@@ -57,9 +58,21 @@ def _no_network(monkeypatch):
 
         return connect
 
+    def getaddrinfo(host, port, *args, **kwargs):
+        name = host.decode("ascii", errors="replace") if isinstance(host, bytes) else host
+        if name and name.lower() != "localhost":
+            try:
+                ipaddress.ip_address(name)
+            except ValueError as exc:
+                address = (host, port)
+                blocked.append(address)
+                raise RuntimeError(f"test tried a real network connection to {address!r}") from exc
+        return _real_getaddrinfo(host, port, *args, **kwargs)
+
     for name in _PROXY_VARS:
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.lower(), raising=False)
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     monkeypatch.setattr(socket.socket, "connect", guard(_real_connect))
     monkeypatch.setattr(socket.socket, "connect_ex", guard(_real_connect_ex))
     yield blocked
