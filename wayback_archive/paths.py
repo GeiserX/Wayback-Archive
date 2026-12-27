@@ -226,7 +226,8 @@ class OutputPaths(UrlRules):
     def _name_key(self, file: Path | str) -> str:
         """The key of a file in _names: Photo.jpg and photo.jpg are one file on many disks."""
         root = len(str(Path(self.config.output_dir)))
-        return str(file)[:root] + _fold_name(str(file)[root:])
+        # Each name alone: _fold_name reads the start only.
+        return str(file)[:root] + os.sep.join(map(_fold_name, str(file)[root:].split(os.sep)))
 
     def _own_name(self, file: Path, address: str) -> Path:
         """The file for an address: this one, unless another address had it first.
