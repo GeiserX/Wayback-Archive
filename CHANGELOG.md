@@ -16,6 +16,7 @@ All notable changes to this project are listed here. The format follows
 - A page, stylesheet or script of a few KB can no longer stall a run for minutes. Several patterns took time that grew with the square or the cube of a run of spaces, brackets or unclosed comments.
 - A redirect from the Wayback Machine to another host is no longer followed. The request used to go out first, and only its answer was refused. The body of a redirect is no longer read whole, so it cannot get around the 512 MiB limit.
 - A login in your `~/.netrc` is no longer sent with the requests, not even one under `default`. `HTTPS_PROXY` and `REQUESTS_CA_BUNDLE` work as before.
+- A URL or an error text from an archived page can no longer send control characters to your terminal, where they could clear the screen or fake a line of the summary. They are printed spelled out, such as `\x1b`.
 
 ### Fixed
 

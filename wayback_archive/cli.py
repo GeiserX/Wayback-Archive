@@ -3,13 +3,12 @@
 import argparse
 import os
 import sys
-import traceback
 
 from dotenv import dotenv_values
 
 from wayback_archive import __version__
 from wayback_archive.config import Config
-from wayback_archive.downloader import WaybackDownloader
+from wayback_archive.downloader import WaybackDownloader, _print_traceback, _visible
 
 DOCS_URL = "https://geiserx.github.io/Wayback-Archive/configuration/"
 
@@ -131,7 +130,7 @@ def main(argv=None):
             downloader = WaybackDownloader(config)
         except ValueError as e:
             # A URL that is not a Wayback address.
-            print(f"Error: {e}", file=sys.stderr, flush=True)
+            print(f"Error: {_visible(str(e))}", file=sys.stderr, flush=True)
             sys.exit(1)
         downloader.download()
     except KeyboardInterrupt:
@@ -139,11 +138,11 @@ def main(argv=None):
         sys.exit(130)
     except RuntimeError as e:
         # The run stopped: nothing was saved, or Wayback kept refusing.
-        print(f"Error: {e}", file=sys.stderr, flush=True)
+        print(f"Error: {_visible(str(e))}", file=sys.stderr, flush=True)
         sys.exit(1)
     except Exception as e:
-        print(f"Error: {e}", file=sys.stderr, flush=True)
-        traceback.print_exc()
+        print(f"Error: {_visible(str(e))}", file=sys.stderr, flush=True)
+        _print_traceback()
         sys.exit(1)
 
 

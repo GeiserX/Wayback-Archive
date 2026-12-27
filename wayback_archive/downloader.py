@@ -1,5 +1,6 @@
 """Core downloader module for Wayback-Archive."""
 
+import builtins
 import codecs
 import hashlib
 import mimetypes
@@ -7,6 +8,7 @@ import os
 import posixpath
 import re
 import sys
+import traceback
 import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -24,6 +26,29 @@ from wayback_archive.config import Config
 
 class UnsafeOutputPathError(ValueError):
     """Raised when a downloaded URL would be written outside OUTPUT_DIR."""
+
+
+def _visible(text: str) -> str:
+    """The text with every character a terminal would act on spelled out
+    ("\\x1b"): escape sequences, line breaks, invisible and reordering
+    characters. A URL or a header of an archived page can hold any of them.
+    """
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
+
+
+def print(message: str, file=None, end: str = "\n", flush: bool = False) -> None:
+    """The print of this module: no message can carry a control character.
+
+    It takes the place of the built-in one so that a message added later is
+    covered too. Only a line break the message starts with is kept."""
+    start = "\n" if message.startswith("\n") else ""
+    builtins.print(start + _visible(message.removeprefix("\n")), file=file, end=end, flush=flush)
+
+
+def _print_traceback() -> None:
+    """traceback.print_exc() for an error whose text may come from the archive."""
+    for line in traceback.format_exc().rstrip("\n").split("\n"):
+        print(line, file=sys.stderr)
 
 
 def _host_matches(url: str, hosts) -> bool:
@@ -3398,7 +3423,7 @@ class WaybackDownloader:
                 print(f"  {failed_url}", flush=True)
             if len(failed_urls) > self.MAX_FAILED_URLS_SHOWN:
                 print(f"  ... and {len(failed_urls) - self.MAX_FAILED_URLS_SHOWN} more", flush=True)
-        print(f"{'=' * 70}\n", flush=True)
+        print(f"{'=' * 70}", end="\n\n", flush=True)
 
     def download(self):
         """Main download method."""
@@ -3463,7 +3488,7 @@ class WaybackDownloader:
         print(f"Output directory: {self.config.output_dir}", flush=True)
         if self.config.max_files:
             print(f"⚠️  TEST MODE: Limited to {self.config.max_files} files", flush=True)
-        print(f"{'=' * 70}\n", flush=True)
+        print(f"{'=' * 70}", end="\n\n", flush=True)
 
         try:
             while queue:
@@ -3687,9 +3712,7 @@ class WaybackDownloader:
                                 print(f"         Found {len(new_links)} new links to download", flush=True)
                         except Exception as e:
                             print(f"Error processing HTML for {url}: {e}")
-                            import traceback
-
-                            traceback.print_exc()
+                            _print_traceback()
                             # The raw HTML is still saved, but its links are
                             # neither rewritten nor followed: the page failed.
                             files_downloaded -= 1
