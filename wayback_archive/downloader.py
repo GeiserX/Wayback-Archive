@@ -127,7 +127,14 @@ class _PoliteRetry(Retry):
 
 
 class _ArchiveSession(requests.Session):
-    """A session that leaves redirects to _wayback_get."""
+    """A session that leaves redirects to _wayback_get, and that sends no
+    login. Its other environment settings (proxies, certificates) still apply."""
+
+    def __init__(self):
+        super().__init__()
+        # requests looks a login up in ~/.netrc only when it has no auth. This
+        # one adds nothing; trust_env=False would also drop HTTPS_PROXY.
+        self.auth = lambda request: request
 
     def get_redirect_target(self, resp):
         # Even with allow_redirects=False, requests reads the whole body of an

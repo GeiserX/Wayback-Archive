@@ -20,6 +20,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.seen.append((self.headers["Host"].split(":")[0], self.path))
+        self.server.logins.append(self.headers["Authorization"])
         self.server.connections.add(self.client_address)
         status, headers, body = self.server.answer(self.path)
         self.send_response(status)
@@ -41,7 +42,8 @@ def archive():
     """A loopback server that is every host: requests reach it as an HTTP proxy
     would, so the host each request was meant for is seen."""
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    server.seen, server.connections = [], set()
+    server.handle_error = lambda *args: None  # a client that hung up is expected here
+    server.seen, server.logins, server.connections = [], [], set()
     server.answer = lambda path: (200, {}, b"PNG")
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server
@@ -152,3 +154,32 @@ class TestHopBodiesAreDropped:
         archive.answer = _redirecting(FINAL, b"<html>moved</html>")
         assert dl.download_file("http://example.com/a.png") == b"PNG"
         assert len(archive.connections) == 1
+
+
+class TestOnlyTheWantedEnvironmentIsUsed:
+    @pytest.mark.parametrize("entry", ["default", "machine web.archive.org", "machine code.jquery.com"])
+    def test_no_netrc_login_is_sent(self, archive, dl, tmp_path, monkeypatch, entry):
+        netrc = tmp_path / "netrc"
+        netrc.write_text(f"{entry} login someone password secret\n")
+        netrc.chmod(0o600)
+        monkeypatch.setenv("NETRC", str(netrc))
+        archive.answer = _redirecting(FINAL)
+        assert dl.download_file("http://example.com/a.png") == b"PNG"
+        assert dl._fetch_from_live_cdn("https://code.jquery.com/b.js") == b"PNG"
+        assert archive.logins == [None, None, None]
+
+    def test_proxy_and_certificates_still_come_from_the_environment(self, dl, monkeypatch):
+        monkeypatch.setenv("HTTPS_PROXY", "http://user:pass@127.0.0.1:9")
+        monkeypatch.setenv("REQUESTS_CA_BUNDLE", "/some/ca.pem")
+        monkeypatch.delenv("NO_PROXY", raising=False)
+        monkeypatch.delenv("no_proxy", raising=False)
+        sent = {}
+
+        def send(self, request, **kwargs):
+            sent.update(kwargs)
+            raise requests.exceptions.ConnectionError("not sent")
+
+        monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+        assert dl.download_file("http://example.com/a.png") is None
+        assert sent["proxies"]["https"] == "http://user:pass@127.0.0.1:9"
+        assert sent["verify"] == "/some/ca.pem"
