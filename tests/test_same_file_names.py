@@ -1,0 +1,112 @@
+"""Addresses that would share a file, and references that keep their fragment."""
+
+import re
+
+import pytest
+
+from tests.fake_wayback import ORIGIN, Crawl, make, page
+
+CDN = "https://images.other.test"
+
+
+@pytest.mark.parametrize("first, second", [("A.png", "a.png"), ("Dir/x.png", "dir/x.png"), ("é.png", "e\u0301.png")])
+def test_names_that_are_one_file_on_some_disks_get_two_files(out, first, second):
+    pictures = {f"{ORIGIN}/{first}": b"\x89PNG one", f"{ORIGIN}/{second}": b"\x89PNG two"}
+    run = Crawl({ORIGIN + "/": page("".join(f'<img src="{url}">' for url in pictures)), **pictures}, out)
+    links = re.findall(r'src="([^"]+)"', run["index.html"])
+    assert len({link.casefold() for link in links}) == 2 and "Files failed: 0\n" in run.out
+    assert sorted(f.read_bytes() for f in out.rglob("*.png")) == sorted(pictures.values())
+
+
+def test_a_resumed_run_knows_the_names_in_any_case(out):
+    site = {
+        ORIGIN + "/": page('<img src="/A.png"><img src="/b.png"><a href="/p">p</a>'),
+        ORIGIN + "/A.png": b"\x89PNG one",
+        ORIGIN + "/a.png": b"\x89PNG two",
+        ORIGIN + "/b.png": b"\x89PNG b",
+        ORIGIN + "/p": page('<img src="/a.png">'),
+    }
+    Crawl(site, out, max_files=2)
+    assert (out / "A.png").read_bytes() == b"\x89PNG one" and not (out / "p.html").exists()
+    run = Crawl(site, out)
+    assert (out / "A.png").read_bytes() == b"\x89PNG one"
+    assert re.search(r'src="a~[0-9a-f]{8}\.png"', run["p.html"])
+
+
+def test_a_later_link_does_not_rename_a_script(out):
+    script = ORIGIN + "/bundle?v=1"
+    run = Crawl(
+        {
+            ORIGIN + "/": page('<a href="/about">a</a><script src="/bundle?v=1"></script>'),
+            ORIGIN + "/about": page('<a href="/bundle?v=1">code</a><script src="/bundle?v=1"></script>'),
+            script: "run()",
+        },
+        out,
+    )
+    assert run.originals.count(script) == 1 and not list(out.glob("bundle__q*"))
+    assert re.findall(r'(?:src|href)="([^"?]+)', run["about.html"]) == ["bundle.js", "bundle.js"]
+
+
+def test_another_version_of_an_address_can_still_be_a_page(out):
+    d, _ = make({}, out)
+    assert d._get_local_path(ORIGIN + "/x?v=1", "script").name == "x.js"
+    assert d._get_local_path(ORIGIN + "/x?v=2", "page").name.startswith("x__q")
+
+
+def test_a_page_that_names_itself_as_a_stylesheet_keeps_its_name(out):
+    start = ORIGIN + "/x?v=1"
+    site = {
+        start: page('<a href="/other">o</a>', '<link rel="stylesheet" href="#">'),
+        ORIGIN + "/other": page('<a href="/x?v=1">back</a>'),
+    }
+    run = Crawl(site, out, url=start)
+    (file,) = out.glob("x__q*.html")
+    assert f'<a href="{file.name}?v=1"' in run["other.html"] and run.originals == list(site)
+
+
+def test_well_known_is_saved(out):
+    url = ORIGIN + "/.well-known/security.txt"
+    run = Crawl({ORIGIN + "/": page(f'<a href="{url}">s</a>'), url: b"Contact: x"}, out)
+    assert run[".well-known/security.txt"] == "Contact: x" and "Files failed: 0\n" in run.out
+
+
+def test_a_malformed_address_does_not_stop_a_page_with_stay_in_path(out):
+    head = '<link rel="stylesheet" href="http://[broken]/x.css">'
+    site = {ORIGIN + "/d/": page('<a href="/d/b">b</a>', head), ORIGIN + "/d/b": page("b")}
+    run = Crawl(site, out, url=ORIGIN + "/d/", stay_in_path=True)
+    assert run.err is None and (out / "d/b.html").exists()
+
+
+@pytest.mark.parametrize(
+    "url, excluded",
+    [
+        ("https://example.com/private", True),
+        ("https://example.com:443/private", True),
+        ("http://example.com:80/private", True),
+        ("https://example.com:80/private", False),
+        ("https://example.com:8443/private", False),
+    ],
+)
+def test_an_exclusion_with_www_covers_the_default_port(out, url, excluded):
+    d, _ = make({}, out, exclude=[r"://www[.]example[.]com(?::\d+)?/private"])
+    assert d.config.excluded(url) is excluded
+
+
+def test_an_excluded_css_reference_keeps_its_fragment(out):
+    d, _ = make({}, out, exclude=["sprite"])
+    css, _ = d._localize_css("a{background:url(sprite.svg#icon)}", ORIGIN + "/s.css", ORIGIN + "/s.css")
+    assert f"url({ORIGIN}/sprite.svg#icon)" in css
+
+
+def test_a_srcset_picture_of_another_host_keeps_its_fragment(out):
+    url = CDN + "/sprite.svg"
+    run = Crawl({ORIGIN + "/": page(f'<img srcset="{url}#view 1x">'), url: b"<svg></svg>"}, out)
+    assert 'srcset="images.other.test/sprite.svg#view 1x"' in run["index.html"]
+
+
+def test_answers_for_missing_fonts_count_in_the_memory_limit(out):
+    fonts = [f"f{n}.woff" for n in range(5)]
+    d, seen = make({f"{ORIGIN}/{name}": (404, b"x" * 40, {}) for name in fonts}, out)
+    d.MAX_KEPT_FONT_BYTES = 80
+    d._localize_css("".join(f"@font-face{{src:url({n})}}" for n in fonts), ORIGIN + "/s.css", ORIGIN + "/s.css")
+    assert len(seen) == 2 == len(d._probed_answers)

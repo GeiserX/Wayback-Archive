@@ -9,9 +9,10 @@ from bs4.dammit import EntitySubstitution
 from bs4.element import NavigableString, PageElement
 from bs4.formatter import HTMLFormatter
 
+from wayback_archive.address import _is_malformed, urlparse
 from wayback_archive.content import FileContent
 from wayback_archive.css import StylesheetRewriter
-from wayback_archive.urls import _host_matches, _is_malformed, urlparse
+from wayback_archive.urls import _host_matches
 
 
 def _drop(elements: list[PageElement]) -> None:
@@ -115,15 +116,16 @@ class PageRewriter(StylesheetRewriter, FileContent):
             )
 
             if not (self._is_internal_url(normalized_srcset) or is_squarespace_cdn):
+                written = self._unwrap_wayback(original_srcset)
                 mark = self._external_reference(
-                    normalized_srcset, "image", page_url, self._unwrap_wayback(original_srcset)
+                    normalized_srcset, "image", page_url, written, self._fragment_of(written)
                 )
                 if mark:
                     links_to_follow.append(normalized_srcset)
                     srcset_parts.append(f"{mark}{descriptor}")
                     continue
                 # Another site's image: its own address, not the Wayback one
-                srcset_parts.append(f"{self._unwrap_wayback(original_srcset)}{descriptor}" if original else item)
+                srcset_parts.append(f"{written}{descriptor}" if original else item)
                 continue
 
             # Queue for download

@@ -14,10 +14,11 @@ from urllib3.exceptions import ConnectTimeoutError, NewConnectionError, ProxyErr
 from urllib3.exceptions import HTTPError as TransportError
 from urllib3.exceptions import SSLError as TLSError
 
+from wayback_archive.address import _remove_dot_segments, urlparse
 from wayback_archive.paths import OutputPaths
 from wayback_archive.summary import _day
 from wayback_archive.terminal import print
-from wayback_archive.urls import _host_matches, _remove_dot_segments, urlparse
+from wayback_archive.urls import _host_matches
 
 
 class _RejectedResponse(Exception):

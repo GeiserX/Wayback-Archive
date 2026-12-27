@@ -6,7 +6,8 @@ import re
 
 from bs4.dammit import EncodingDetector
 
-from wayback_archive.urls import UrlRules, urlparse
+from wayback_archive.address import urlparse
+from wayback_archive.urls import UrlRules
 
 
 class FileContent(UrlRules):

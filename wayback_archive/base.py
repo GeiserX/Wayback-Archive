@@ -4,11 +4,12 @@ import os
 import random
 import re
 import time
+import urllib.parse
 from array import array
 from collections.abc import Callable
 from datetime import datetime
 from time import sleep as _sleep
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 import idna
 import requests
@@ -17,6 +18,7 @@ from urllib3.exceptions import InvalidHeader, MaxRetryError, ReadTimeoutError, R
 from urllib3.util.retry import Retry
 
 from wayback_archive import __version__
+from wayback_archive.address import _remove_dot_segments, urlparse
 from wayback_archive.config import WAYBACK_URL, Config
 from wayback_archive.terminal import print
 
@@ -258,8 +260,6 @@ class DownloaderBase:
         or id_ and archive.org is an alias of web.archive.org; or the address of a site.
         ValueError when it is neither.
         """
-        from wayback_archive.urls import _remove_dot_segments
-
         address = address.strip()
         match = WAYBACK_URL.match(address)
         if match:
@@ -268,7 +268,7 @@ class DownloaderBase:
             # proxy collapsed the double slash); read both as the site URL.
             scheme = re.match(r"(https?):/+", url, re.IGNORECASE)
             url = f"{scheme[1].lower()}://{url[scheme.end() :]}" if scheme else "http://" + url
-            parsed = urlparse(url)
+            parsed = urllib.parse.urlparse(url)  # raises ValueError for a malformed one
             host = parsed.netloc.lower()
             if not host.isascii():
                 name, colon, port = host.partition(":")

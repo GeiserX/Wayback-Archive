@@ -11,11 +11,11 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from wayback_archive.address import urlparse
 from wayback_archive.base import SettingsError
 from wayback_archive.config import Config
 from wayback_archive.paths import OutputPaths, _fold_name
 from wayback_archive.terminal import print
-from wayback_archive.urls import urlparse
 
 
 class _StorageUnavailable(OSError):
@@ -520,7 +520,7 @@ class Storage(OutputPaths):
         self.config.downloaded_files.update(files)
         # Somebody may have deleted files since. The start page is not among them by name.
         start = str(self._start_file())
-        if start in names:
+        if self._name_key(start) in names:
             # On a site that moved it is known by its new address, but asked for by the old one.
             files = {url: file for url, file in files.items() if file != start} | {self._start_url: start}
         gone = {
