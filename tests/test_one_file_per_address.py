@@ -53,6 +53,22 @@ def test_one_address_written_in_two_ways_is_one_file(out, urls):
     assert len({d._get_local_path(u if "://" in u else ORIGIN + u) for u in urls}) == 1
 
 
+@pytest.mark.parametrize(
+    "path, name",
+    [
+        ("/C:/a.png", "C_/a.png"),
+        ("/x/C:/a.png", "x/C_/a.png"),
+        ("//host/share/a.png", "host/share/a.png"),
+        ("/%5C%5Chost%5Cshare%5Ca.png", "host/share/a.png"),
+        ("/%5C%5C?%5CC:%5Ca.png", None),
+    ],
+)
+def test_a_drive_of_windows_is_a_folder_like_others(out, path, name):
+    """The same name on every system, and inside the output folder."""
+    stored = make({}, out)[0]._get_local_path(ORIGIN + path).relative_to(out).as_posix()
+    assert ":" not in stored and (name is None or stored == name)
+
+
 def site():
     return {
         ORIGIN + "/": page(
