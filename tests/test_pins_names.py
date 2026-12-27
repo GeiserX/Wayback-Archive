@@ -14,7 +14,7 @@ from tests.fake_wayback import ORIGIN, Crawl, local_path, page
         ("https://fonts.googleapis.com/css?family=Roboto", "fonts.googleapis.com/css-7b4f6597.css"),
         ("/file.PHP", "file.PHP.html"),
         ("/a%01b", "a_b.html"),
-        ("/.htaccess", ".htaccess"),
+        ("/.htaccess", "_htaccess.html"),
         ("https://fonts.googleapis.com/css2?family=Roboto", "fonts.googleapis.com/css-7b4f6597.css"),
     ],
 )

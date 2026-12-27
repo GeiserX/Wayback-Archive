@@ -40,6 +40,7 @@ HOSTILE = {
     "unclosed url() in a style attribute": lambda dl: _page(dl, f'<p style="background:url({" " * 5000}">x</p>'),
     "unclosed url() on a page with a base": lambda dl: _page(dl, f"<base href='/q/'><style>url({' ' * 4000}</style>"),
     "unclosed absolute url()": lambda dl: dl._rewrite_css_urls("url(/a" + " " * 240000, BASE),
+    "unclosed relative url()": lambda dl: dl._rewrite_css_urls("url(a" + " " * 240000 + "url(" + " " * 5000, BASE),
     "unclosed url() in a font rule": lambda dl: dl._remove_corrupted_fonts_from_css(
         "@font-face{src:url(" + " " * 5000 + "}", BASE
     ),

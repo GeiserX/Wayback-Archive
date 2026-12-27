@@ -12,4 +12,4 @@ def test_css_query(out):
         },
         out,
     )
-    assert r["s.css"] == "a{background:url(i.png?abc)}" and (not (out / "i.png").exists())
+    assert r["s.css"] == "a{background:url(i__q072532a50f.png?abc)}" and (out / "i__q072532a50f.png").exists()

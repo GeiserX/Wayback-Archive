@@ -11,6 +11,7 @@ import sys
 import traceback
 import unicodedata
 from datetime import datetime, timedelta
+from itertools import islice
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlparse, urlsplit
 
@@ -74,6 +75,13 @@ def _host_matches(url: str, hosts) -> bool:
     return bool(host) and any(host == h or host.endswith("." + h) for h in hosts)
 
 
+# Characters Unicode calls ignorable that are not in the category Cf. A Linux
+# folder with case folding on (ext4, f2fs) skips them in a name.
+_IGNORABLE = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8\U000e0000-\U000e0fff]"
+)
+
+
 def _fold_name(name: str) -> str:
     """A file name reduced to what a case-insensitive disk compares.
 
@@ -83,7 +91,9 @@ def _fold_name(name: str) -> str:
     """
     if name.isascii():
         return name.lower()
-    visible = "".join(c for c in name if unicodedata.category(c) != "Cf")
+    # The start is enough: stored names are shorter, and some Python versions
+    # normalize a long run of accents in quadratic time.
+    visible = "".join(islice((c for c in _IGNORABLE.sub("", name) if unicodedata.category(c) != "Cf"), 300))
     return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", visible).casefold())
 
 
@@ -759,7 +769,9 @@ class WaybackDownloader:
     _WINDOWS_RESERVED = frozenset(
         ["CON", "PRN", "AUX", "NUL"] + [f"{p}{n}" for p in ("COM", "LPT") for n in range(1, 10)]
     )
-    _WINDOWS_FORBIDDEN = re.compile(r'[<>:"|?*\x01-\x1f]')
+    # U+F000 to U+F0FF: on exFAT and FAT disks macOS uses these for the same
+    # characters, and drops or replaces them in the name.
+    _WINDOWS_FORBIDDEN = re.compile(r'[<>:"|?*\x01-\x1f\uf000-\uf0ff]')
     # Most filesystems cap one name at 255 bytes; stay well under it so an
     # appended ".html" still fits.
     MAX_NAME_BYTES = 200
@@ -776,8 +788,9 @@ class WaybackDownloader:
         Applied on every OS, so an archive made on Linux can be copied to
         Windows as is: forbidden characters become "_", trailing dots and
         spaces go, a reserved name (CON, nul.txt) gets "_" after its stem, a
-        name that starts with .git or .env gets "_" for its dot, and a name over max_name_bytes keeps its head and extension around
-        a hash of the full name.
+        leading dot becomes "_" (except in .well-known), and a name over
+        max_name_bytes keeps its head and extension around a hash of the full
+        name.
 
         Args:
             name: One non-empty, non-dot path component.
@@ -790,10 +803,11 @@ class WaybackDownloader:
         stem, dot, rest = name.partition(".")
         if stem.upper() in self._WINDOWS_RESERVED:
             name = f"{stem}_{dot}{rest}"
-        # A copy may live in a git checkout, or be a working directory that
-        # holds settings: the archive must not write either (git~1 is what
-        # Windows calls .git).
-        if _fold_name(name).startswith((".git", ".env", "git~1")):
+        # Many tools read settings, and commands to run, from a dot name in the
+        # folder they start in (.git, .hg, .env, .npmrc, .vscode, .htaccess):
+        # the archive must not write one. git~1 is what Windows calls .git.
+        folded = _fold_name(name)
+        if (folded.startswith(".") and folded != ".well-known") or re.match(r"git~\d", folded):
             name = "_" + name.removeprefix(".")
         encoded = name.encode("utf-8")
         if len(encoded) > max_name_bytes:
@@ -2006,6 +2020,27 @@ class WaybackDownloader:
     def _rewrite_css_urls(self, css: str, base_url: str) -> str:
         """Rewrite URLs in CSS to relative paths."""
 
+        def kind_of(match) -> str:
+            """@import names a stylesheet; a bare url() names an asset, and
+            the two want different extensions when the URL carries none."""
+            before = match.start()
+            while before and match.string[before - 1].isspace():
+                before -= 1
+            return "stylesheet" if match.string.endswith("@import", 0, before) else "asset"
+
+        def follow_stored_name(match):
+            """A relative url() is right as written, unless its file is stored
+            under another name: .thumbs/a.png is _thumbs/a.png."""
+            reference = match.group(1).strip()
+            normalized = self._normalize_url(reference, base_url)
+            if not (self._is_internal_url(normalized) or self._is_squarespace_cdn(normalized)):
+                return match.group(0)
+            stored = self._make_relative_path(normalized, kind_of(match))
+            parsed = urlparse(reference)
+            if unquote(urlparse(stored).path) == posixpath.normpath(unquote(parsed.path)):
+                return match.group(0)
+            return f"url({stored}{'#' + parsed.fragment if parsed.fragment else ''})"
+
         def replace_css_url(match):
             """Rewrite a single CSS url() match to a relative local path."""
             full_match = match.group(0)
@@ -2039,12 +2074,7 @@ class WaybackDownloader:
             is_google_font = _host_matches(normalized, self.GOOGLE_FONT_HOSTS)
             is_squarespace_cdn = self._is_squarespace_cdn(normalized)
             if self._is_internal_url(normalized) or is_google_font or is_squarespace_cdn:
-                # @import names a stylesheet; a bare url() names an asset, and
-                # the two want different extensions when the URL carries none.
-                before = match.start()
-                while before and match.string[before - 1].isspace():
-                    before -= 1
-                reference_kind = "stylesheet" if match.string.endswith("@import", 0, before) else "asset"
+                reference_kind = kind_of(match)
                 if reference_kind == "stylesheet":
                     # Note it before the branch below, which does not run at
                     # all with relative links off - the imported stylesheet
@@ -2114,6 +2144,17 @@ class WaybackDownloader:
             css,
             flags=re.IGNORECASE,
         )
+
+        # url() holding a path relative to the stylesheet. Braces and "<" are
+        # those of a template that a script fills in.
+        if self.config.make_internal_links_relative:
+            css = re.sub(
+                r"""url\s*\(\s*(?:["']\s*)?(?![a-z][a-z0-9+.-]*:|/)"""
+                r"""([^"'()\s#{}<>](?:[^"'(){}<>]|\([^"'(){}<>]*\))*)(?:["']\s*)?\)""",
+                follow_stored_name,
+                css,
+                flags=re.IGNORECASE,
+            )
 
         # url() holding an absolute URL (Wayback form included) or a
         # root-relative path. One pass: a second pattern run after the first
@@ -2277,15 +2318,6 @@ class WaybackDownloader:
             if not self.config.make_internal_links_relative:
                 self._note_reference_kind(normalized_srcset, "image")
                 srcset_parts.append(f"{normalized_srcset}{descriptor}")
-            elif is_squarespace_cdn:
-                parsed_resource = urlparse(normalized_srcset)
-                resource_path = f"{parsed_resource.netloc}{parsed_resource.path}"
-                # Preserve query string if present
-                if parsed_resource.query:
-                    resource_path += "?" + parsed_resource.query
-                while resource_path.startswith("/"):
-                    resource_path = resource_path[1:]
-                srcset_parts.append(f"{self._to_relative_path(f'/{resource_path}')}{descriptor}")
             else:
                 relative_path = self._get_relative_link_path(normalized_srcset, "image")
                 srcset_parts.append(f"{relative_path}{descriptor}")
@@ -2855,17 +2887,7 @@ class WaybackDownloader:
 
             if self._is_internal_url(normalized_url) or is_squarespace_cdn:
                 if self.config.make_internal_links_relative:
-                    # Images are assets, don't add .html extension
-                    if is_squarespace_cdn:
-                        # For Squarespace CDN, preserve domain structure
-                        parsed_img = urlparse(normalized_url)
-                        img_path = f"{parsed_img.netloc}{parsed_img.path}"
-                        # Remove leading slashes
-                        while img_path.startswith("/"):
-                            img_path = img_path[1:]
-                        img["src"] = self._to_relative_path(f"/{img_path}")
-                    else:
-                        img["src"] = self._get_relative_link_path(normalized_url, "image")
+                    img["src"] = self._get_relative_link_path(normalized_url, "image")
                 else:
                     img["src"] = normalized_url
 
@@ -3079,16 +3101,7 @@ class WaybackDownloader:
             is_squarespace_cdn = self._is_squarespace_cdn(normalized_url)
             if self._is_internal_url(normalized_url) or is_squarespace_cdn:
                 if self.config.make_internal_links_relative:
-                    if is_squarespace_cdn:
-                        parsed_asset = urlparse(normalized_url)
-                        asset_path = f"{parsed_asset.netloc}{parsed_asset.path}"
-                        if parsed_asset.query:
-                            asset_path += "?" + parsed_asset.query
-                        while asset_path.startswith("/"):
-                            asset_path = asset_path[1:]
-                        link["href"] = self._to_relative_path(f"/{asset_path}")
-                    else:
-                        link["href"] = self._make_relative_path(normalized_url)
+                    link["href"] = self._make_relative_path(normalized_url)
                 else:
                     link["href"] = normalized_url
 
@@ -3163,16 +3176,7 @@ class WaybackDownloader:
             fragment = "#" + fragment if fragment else ""
             kind = "image" if attr_name == "poster" or element.name in ("img", "image", "input") else "asset"
             if self.config.make_internal_links_relative:
-                if is_sqcdn_norm:
-                    parsed_asset = urlparse(normalized)
-                    asset_path = f"{parsed_asset.netloc}{parsed_asset.path}"
-                    if parsed_asset.query:
-                        asset_path += "?" + parsed_asset.query
-                    while asset_path.startswith("/"):
-                        asset_path = asset_path[1:]
-                    element[attr_name] = self._to_relative_path(f"/{asset_path}") + fragment
-                else:
-                    element[attr_name] = self._get_relative_link_path(normalized, kind) + fragment
+                element[attr_name] = self._get_relative_link_path(normalized, kind) + fragment
             else:
                 # Keep normalized URL but ensure it uses the correct scheme
                 element[attr_name] = normalized + fragment

@@ -5,6 +5,7 @@ import io
 import json
 import os
 from unittest.mock import patch
+from urllib.parse import unquote
 
 import pytest
 
@@ -213,9 +214,9 @@ class TestSummary:
     def test_an_archived_file_cannot_overwrite_the_state(self, tmp_path):
         out_dir = tmp_path / "out"
         pages = {SITE + "/": _page("/.wayback-archive-state.json"), SITE + "/.wayback-archive-state.json": b"{}"}
-        calls, out = _run(_make_downloader(out_dir), pages)
-        assert "Files failed: 1" in out
-        assert SITE + "/.wayback-archive-state.json" not in calls
+        _run(_make_downloader(out_dir, max_files=2), pages)
+        assert (out_dir / "_wayback-archive-state.json").read_bytes() == b"{}"
+        assert not (out_dir / WaybackDownloader.STATE_FILE).exists()
 
     @pytest.mark.parametrize(
         "name",
@@ -234,12 +235,14 @@ class TestSummary:
     def test_no_spelling_of_the_tools_own_files_is_written(self, tmp_path, name):
         out_dir = tmp_path / "out"
         pages = {SITE + "/": _page(name, "/p.html"), SITE + name: b"{}", SITE + "/p.html": _page()}
-        calls, out = _run(_make_downloader(out_dir), pages)
-        assert "Files failed: 1" in out
-        assert calls == [SITE + "/", SITE + "/p.html"]
-        assert sorted(p.name for p in out_dir.iterdir()) == ["index.html", "p.html"]
+        _run(_make_downloader(out_dir), pages)
+        names = {p.name for p in out_dir.rglob("*")}
+        assert "p.html" in names and not any(name.startswith(".") for name in names)
+        # Behind the rename stands a check that knows these names as they are.
+        dl = _make_downloader(out_dir)
+        assert dl._is_own_file(out_dir / unquote(name).split("../")[-1].strip("/ "))
 
-    @pytest.mark.parametrize("name", ["/wayback-archive-state.json", "/a/.wayback-archive-state.json", "/x.part"])
+    @pytest.mark.parametrize("name", ["/wayback-archive-state.json", "/a/wayback-archive-1.part", "/x.part"])
     def test_other_names_are_still_stored(self, tmp_path, name):
         out_dir = tmp_path / "out"
         calls, out = _run(_make_downloader(out_dir), {SITE + "/": _page(name), SITE + name: b"{}"})

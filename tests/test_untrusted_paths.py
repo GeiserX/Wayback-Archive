@@ -207,7 +207,16 @@ class TestNamesTheArchiveMayNotWrite:
             (SITE + ".GIT/config.txt", "_GIT/config.txt"),
             (SITE + "a/.git/hooks/x.sh", "a/_git/hooks/x.sh"),
             (SITE + ".g\u200cit/x.txt", "_g\u200cit/x.txt"),
+            (SITE + "\u200c.git/x.txt", "_\u200c.git/x.txt"),
             (SITE + "git~1/x.txt", "_git~1/x.txt"),
+            (SITE + "GIT~2/x.txt", "_GIT~2/x.txt"),
+            (SITE + ".hg/hgrc.txt", "_hg/hgrc.txt"),
+            (SITE + ".htaccess", "_htaccess.html"),
+            (SITE + ".vscode/tasks.json", "_vscode/tasks.json"),
+            (SITE + ".well-known.d/x.json", "_well-known.d/x.json"),
+            (SITE + "..x/y.png", "_.x/y.png"),
+            (SQUARESPACE + ".hg/hgrc", "static1.squarespace.com/_hg/hgrc"),
+            (SQUARESPACE + ".npmrc", "static1.squarespace.com/_npmrc"),
             (SITE + ".git./x.txt", "_git/x.txt"),
             (SITE + ".env", "_env.html"),
             (SITE + ".ENV", "_ENV.html"),
@@ -215,6 +224,10 @@ class TestNamesTheArchiveMayNotWrite:
             (SQUARESPACE + ".env", "static1.squarespace.com/_env"),
             (SQUARESPACE + "HEAD", "static1.squarespace.com/HEAD_"),
             (SQUARESPACE + "a/head.", "static1.squarespace.com/a/head_"),
+            (SQUARESPACE + "HE\u200cAD", "static1.squarespace.com/HE\u200cAD_"),
+            (SQUARESPACE + "HE%EF%B8%8FAD", "static1.squarespace.com/HE\ufe0fAD_"),  # ext4 folders with case folding
+            (SQUARESPACE + "HEAD%EF%80%80", "static1.squarespace.com/HEAD_"),  # U+F000, dropped on exFAT
+            (SQUARESPACE + "HEAD%EF%83%BF", "static1.squarespace.com/HEAD_"),
             ("https://fonts.gstatic.com/HEAD", "fonts.gstatic.com/HEAD_"),
         ],
     )
@@ -235,7 +248,9 @@ class TestNamesTheArchiveMayNotWrite:
             (SITE + "git/index.html", "git/index.html"),
             (SITE + "about.git.html", "about.git.html"),
             (SITE + ".well-known/x.json", ".well-known/x.json"),
-            (SITE + ".htaccess", ".htaccess"),
+            (SITE + "git~x/x.png", "git~x/x.png"),
+            (SITE + "a.b/c.d.png", "a.b/c.d.png"),
+            (SITE + "\u65e5\u672c/x.png", "\u65e5\u672c/x.png"),
             (SQUARESPACE + "HEAD/a.png", "static1.squarespace.com/HEAD/a.png"),
             (SQUARESPACE + "config", "static1.squarespace.com/config"),
         ],
@@ -250,6 +265,57 @@ class TestNamesTheArchiveMayNotWrite:
         index = (tmp_path / "index.html").read_text()
         assert 'href="HEAD.html"' in index and 'href="_git/notes.html"' in index and 'src="_env.png"' in index
         assert saved(tmp_path) == ["HEAD.html", "_env.png", "_git/notes.html", "index.html"]
+
+
+class TestLinksFollowTheStoredName:
+    """A browser must find every file that is stored under another name."""
+
+    def _check(self, out, sheet, names):
+        text = (out / sheet).read_text(encoding="utf-8")
+        for name in names:
+            assert name in text, (name, text)
+            assert (out / sheet).parent.joinpath(name).read_bytes() == PNG
+
+    def test_from_every_attribute_to_a_cdn_file(self, monkeypatch, tmp_path):
+        cdn = SQUARESPACE + ".img/"
+        page = html(
+            f'<link rel="icon" href="{cdn}a.png"><img src="{cdn}b.png"><img srcset="{cdn}c.png 1x">'
+            f'<img data-src="{cdn}d.png"><video poster="{cdn}e.png"></video><p style="background:url({cdn}f.png)">x</p>'
+        )
+        pages = {SITE: page, **{f"{cdn}{n}.png": PNG for n in "abcdef"}}
+        run_cli(monkeypatch, pages, tmp_path)
+        self._check(tmp_path, "index.html", [f"static1.squarespace.com/_img/{n}.png" for n in "abcdef"])
+
+    def test_from_a_stylesheet(self, monkeypatch, tmp_path):
+        css = (
+            "a{b:url(.t/a.png)} a{b:url( '.t/b.png' )} a{b:url(\"../.u/c.png\")} a{b:url(./.t/d.png#x)}"
+            " a{b:url(ok/e.png)} a{b:url('ok/f.png')} a{b:url({{x}}.png)} a{b:url(data:x)} a{b:url(#i)}"
+            " @import url(.t/g.css); @import '.t/h.css';"
+        )
+        pages = {SITE: b'<!DOCTYPE html><html><link rel="stylesheet" href="/css/s.css"></html>'}
+        pages[SITE + "css/s.css"] = css.encode()
+        files = ("css/.t/a.png", "css/.t/b.png", ".u/c.png", "css/.t/d.png", "css/ok/e.png", "css/ok/f.png")
+        pages.update({SITE + name: PNG for name in files})
+        pages.update({SITE + "css/.t/g.css": b"a{}", SITE + "css/.t/h.css": b"a{}"})
+        run_cli(monkeypatch, pages, tmp_path, "--no-minify-css")
+        self._check(tmp_path, "css/s.css", ["_t/a.png", "_t/b.png", "../_u/c.png", "_t/d.png", "ok/e.png", "ok/f.png"])
+        text = (tmp_path / "css/s.css").read_text()
+        # What needs no new name stays as it was written.
+        for kept in ("_t/d.png#x)", "url(ok/e.png)", "url('ok/f.png')", "url({{x}}.png)", "url(data:x)", "url(#i)"):
+            assert kept in text, text
+        assert "@import url(_t/g.css)" in text and '@import "_t/h.css"' in text
+        assert (tmp_path / "css/_t/g.css").exists() and (tmp_path / "css/_t/h.css").exists()
+
+    def test_from_a_style_on_a_page(self, monkeypatch, tmp_path):
+        pages = {SITE: html('<style>a{b:url(.t/a.png)}</style><p style="background:url(.t/b.png)">x</p>')}
+        pages.update({SITE + ".t/a.png": PNG, SITE + ".t/b.png": PNG})
+        run_cli(monkeypatch, pages, tmp_path)
+        self._check(tmp_path, "index.html", ["_t/a.png", "_t/b.png"])
+
+    def test_not_with_relative_links_off(self, monkeypatch, tmp_path):
+        pages = {SITE: html("<style>a{b:url(.t/a.png)}</style>")}
+        run_cli(monkeypatch, pages, tmp_path, "--no-make-internal-links-relative")
+        assert "url(.t/a.png)" in (tmp_path / "index.html").read_text()
 
 
 def test_a_link_a_thousand_folders_deep_costs_that_file_only(monkeypatch, tmp_path):
