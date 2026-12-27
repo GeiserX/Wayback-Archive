@@ -319,7 +319,8 @@ class TestDotenvFile:
     def test_an_ignored_proxy_is_named_without_its_value(self, run):
         code, _, err = run(b"HTTPS_PROXY=http://me:secret@proxy.example\nno_proxy=x\nPATH_X=1\n", URL)
         assert code == 0
-        assert err == "Note: HTTPS_PROXY, no_proxy in ./.env is ignored; set it in the environment\n"
+        name = "NO_PROXY" if os.name == "nt" else "no_proxy"  # Windows keeps names in capitals
+        assert err == f"Note: HTTPS_PROXY, {name} in ./.env is ignored; set it in the environment\n"
 
     def test_a_proxy_in_the_environment_needs_no_note(self, run, monkeypatch):
         monkeypatch.setenv("HTTPS_PROXY", "http://real.example")
