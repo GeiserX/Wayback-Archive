@@ -107,7 +107,7 @@ A cron job does not know the folder where pipx puts the command, so give the ful
 A repeat continues an unfinished copy and leaves a finished one alone. For a new copy each time, use a new folder. This line does that with Docker, in a folder named after the date. Run `mkdir -p ~/sites` once before, and keep the `\` that cron needs before `%`:
 
 ```text
-0 3 * * 0 docker run --rm --user "$(id -u):$(id -g)" -v "$HOME/sites:/output" drumsergio/wayback-archive:1.6.1 example.com --quiet -o "/output/$(date +\%F)" >> $HOME/sites.log 2>&1
+0 3 * * 0 docker run --rm --user "$(id -u):$(id -g)" -v "$HOME/sites:/output" drumsergio/wayback-archive:1.7.0 example.com --quiet -o "/output/$(date +\%F)" >> $HOME/sites.log 2>&1
 ```
 
 `--quiet` prints only problems, each with its address, and the summary. The last lines then have the time too, also after an error during a run or when the copy was finished already.

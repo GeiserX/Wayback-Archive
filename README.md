@@ -54,7 +54,7 @@ On macOS or Linux, this tries 50 files of one capture without installing Python:
 ```bash
 mkdir -p output
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/output:/output" \
-  drumsergio/wayback-archive:1.6.1 \
+  drumsergio/wayback-archive:1.7.0 \
   "https://web.archive.org/web/20051231235226/http://www.python.org/" --max-files 50
 ```
 

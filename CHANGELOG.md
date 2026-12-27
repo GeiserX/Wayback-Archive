@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
 ### Before you upgrade from 1.6
 
 - **Use a new folder for each new copy.** Many files have a new name in the copy, so a new run does not fit into an old copy. The names are listed under Changed.
@@ -221,7 +223,8 @@ Runs that end well:
 
 This changelog omits releases before 1.4.3.
 
-[Unreleased]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/GeiserX/Wayback-Archive/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/GeiserX/Wayback-Archive/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/GeiserX/Wayback-Archive/compare/v1.4.6...v1.5.0
