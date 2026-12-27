@@ -104,3 +104,14 @@ def test_a_small_site_is_rebuilt_offline(fake_wayback, tmp_path, capsys):
     # Every request went to the loopback server and asked for a capture.
     assert fake_wayback.requests and all(path.startswith(("/web/", "/cdx/")) for path in fake_wayback.requests)
     assert any("missing.png" in path for path in fake_wayback.requests)
+
+
+def test_script_image_is_saved(fake_wayback, tmp_path, monkeypatch):
+    monkeypatch.setitem(
+        PAGES,
+        "http://example.com/",
+        ("text/html", b'<!DOCTYPE html><html><body><script src="/a.js"></script></body></html>'),
+    )
+    monkeypatch.setitem(PAGES, "http://example.com/a.js", ("application/javascript", b'i.src = "/logo.png";'))
+    cli.main([f"https://web.archive.org/web/{TS}/http://example.com/", "-o", str(tmp_path)])
+    assert (tmp_path / "logo.png").read_bytes() == PNG
