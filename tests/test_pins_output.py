@@ -80,6 +80,7 @@ def test_nearest_capture_query(out):
                 "limit": "5",
             },
             "timeout": 30,
+            "allow_redirects": False,
         }
     ]
 
