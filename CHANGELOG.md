@@ -6,6 +6,14 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-27
+
+### Fixed
+
+- **A Wayback address with a short date is read as the archive reads it.** `/web/2015/` gives the last capture of 2015, but the run said `Capture date: 1 January 2015`. Now it says `2015`, and the summary has the exact date. If that capture is damaged, the search for another one starts at the end of 2015 too, not in January. `--timestamp 2015` still means January 1, 2015.
+- **A copy gets all its links after a run that was killed at a bad moment.** A run could be killed after it linked its pages to files of other hosts, and before it saved its progress. The next run then took those pages for edited ones, and the rest of their files kept their web address. Pages that you edited still stay as they are.
+- **A missing list of failed files is written later.** If `.wayback-archive-failed.txt` could not be written at the end of a run, for example on a full disk, the same command writes it now. It still downloads nothing.
+
 ## [1.7.0] - 2026-12-27
 
 ### Before you upgrade from 1.6
@@ -223,7 +231,8 @@ Runs that end well:
 
 This changelog omits releases before 1.4.3.
 
-[Unreleased]: https://github.com/GeiserX/Wayback-Archive/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/GeiserX/Wayback-Archive/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/GeiserX/Wayback-Archive/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/GeiserX/Wayback-Archive/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/GeiserX/Wayback-Archive/compare/v1.5.0...v1.6.0

@@ -1,5 +1,6 @@
 """The state of one run, and the Wayback URL it starts from."""
 
+import calendar
 import os
 import random
 import re
@@ -160,7 +161,7 @@ class DownloaderBase:
         # address that waits for its file its position, its length and its number in
         # _external_refs, one after the other. A shop names the same files on every page.
         self._external_links: dict[str, tuple[str, array[int]]] = {}
-        self._external_refs: dict[tuple[str, str], int] = {}  # (URL, link): number
+        self._external_refs: dict[tuple[str, str, str], int] = {}  # (URL, link, address as written): number
         # The address each stored file was first named for (see _own_name).
         self._names: dict[str, str] = {}
         # Looked up once instead of for every link: (output_dir, page, folder of
@@ -340,18 +341,25 @@ class DownloaderBase:
         # Store original timestamp for timeframe fallback
         self.original_timestamp = timestamp
         # Parse timestamp to datetime for timeframe calculations. A short
-        # timestamp (a year, a year and month) is valid Wayback input and
-        # means the start of that period, so pad it with the earliest
-        # valid month, day and time rather than zeros.
-        padded = timestamp[:14] + "00000101000000"[len(timestamp[:14]) :]
+        # timestamp (a year, a year and month) is valid Wayback input, and the
+        # archive serves the capture closest to the end of that period.
         try:
-            if len(timestamp) < 4:
-                raise ValueError(timestamp)
-            self.original_datetime = self._in_archive_time(datetime.strptime(padded, "%Y%m%d%H%M%S"))
+            self.original_datetime = self._in_archive_time(self._period_end(timestamp))
         except ValueError:
             # Not a date (/web/2/, /web/99999999999999/): Wayback serves
             # the latest capture, so search around now.
             self.original_datetime = datetime.now()
+
+    @staticmethod
+    def _period_end(timestamp: str) -> datetime:
+        """The last second of a year, month, day, hour or minute. ValueError when it is no date."""
+        if len(timestamp) < 4:
+            raise ValueError(timestamp)
+        padded = timestamp[:14] + "99991231235959"[len(timestamp[:14]) :]
+        if len(timestamp) < 8:
+            last = calendar.monthrange(int(padded[:4]), int(padded[4:6]))[1]
+            padded = f"{padded[:6]}{min(int(padded[6:8]), last):02}{padded[8:]}"
+        return datetime.strptime(padded, "%Y%m%d%H%M%S")
 
     @staticmethod
     def _in_archive_time(when: datetime) -> datetime:

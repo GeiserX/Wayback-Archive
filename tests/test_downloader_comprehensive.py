@@ -57,7 +57,7 @@ class TestParseWaybackUrl:
     def test_short_timestamp_padded(self):
         """Short timestamps get zero-padded."""
         dl = _make_downloader("https://web.archive.org/web/2025/http://example.com/")
-        assert dl.original_datetime == datetime(2025, 1, 1)
+        assert dl.original_datetime == datetime(2025, 12, 31, 23, 59, 59)
 
     def test_invalid_url_raises(self):
         """Invalid Wayback URL format raises ValueError."""

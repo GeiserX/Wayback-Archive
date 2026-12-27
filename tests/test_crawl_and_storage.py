@@ -515,7 +515,7 @@ class TestWaybackUrlParsing:
         assert urls == ["https://example.com/bg.png"]
         assert dl._is_internal_url(urls[0])
 
-    @pytest.mark.parametrize("ts, year, month", [("2015", 2015, 1), ("201506", 2015, 6)])
+    @pytest.mark.parametrize("ts, year, month", [("2015", 2015, 12), ("201506", 2015, 6)])
     def test_short_timestamp_is_padded(self, ts, year, month):
         dl = _make_downloader(wayback_url=f"https://web.archive.org/web/{ts}/https://example.com/")
         assert (dl.original_datetime.year, dl.original_datetime.month) == (year, month)

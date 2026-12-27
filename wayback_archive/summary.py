@@ -14,12 +14,14 @@ MONTHS = "January February March April May June July August September October No
 
 
 def _day(stamp: str) -> str:
-    """20051231235226 as 31 December 2005; "" for what is no date. A part of one is read as its beginning."""
+    """20051231235226 as 31 December 2005, 200512 as December 2005; "" for what is no date."""
     try:
         date = Config.capture_date(stamp)
     except ValueError:
         return ""
-    return f"{date.day} {MONTHS[date.month - 1]} {date.year}"
+    day = f"{date.day} " if len(stamp) > 6 else ""
+    month = f"{MONTHS[date.month - 1]} " if len(stamp) > 4 else ""
+    return f"{day}{month}{date.year}"
 
 
 def _count(number: int, noun: str) -> str:
@@ -52,7 +54,9 @@ class Summary(Storage):
         """The date of the start page, and the one asked for when that is another day. "" when it is not known."""
         stamp = self._start_date()
         day = _day(stamp)
-        asked = _day(self._asked_date)
+        # --timestamp 2015 is its first day, and /web/2015/ is any day of that year.
+        asked = self._asked_date
+        asked = _day(asked + "00000101"[len(asked) :] if asked and self._lookup_start else asked)
         if day and asked and not stamp.startswith(self._asked_date[:8]):
             return f"{day}, the nearest to {asked}"
         return day
@@ -191,12 +195,25 @@ class Summary(Storage):
         for url in shown:
             reason = self._failure_reasons.get(url)
             print(f"  {url}{f' ({reason})' if reason else ''}", flush=True)
+        if len(urls) > len(shown):
+            print(f"  ... and {len(urls) - len(shown)} more", flush=True)
+        self._keep_failed_list(urls)
+
+    def _keep_failed_list(self, urls: Iterable[str], again: bool = False) -> None:
+        """Write the file with all failed addresses when they are many, or remove it.
+        again: only when the run that finished the copy could not write it."""
+        urls = list(urls)
+        text = "".join(_visible(url) + "\n" for url in urls).encode("utf-8", "replace")
         path = self._state_path().with_name(self.FAILED_FILE)
+        many = len(urls) > self.MAX_FAILED_URLS_SHOWN
+        if again and not many:
+            return
         try:
             self._require_inside_output(path)
-            if len(urls) > len(shown):
-                print(f"  ... and {len(urls) - len(shown)} more", flush=True)
-                self._write_file(path, "".join(_visible(url) + "\n" for url in urls))
+            if again and path.is_file() and path.read_bytes() == text:
+                return
+            if many:
+                self._write_file(path, text)
                 print(f"All failed URLs: {path}", flush=True)
             else:
                 path.unlink(missing_ok=True)
