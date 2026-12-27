@@ -162,3 +162,181 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Interactive 5-year encrypted archive storage TCO calculator */
+.tco-calc {
+  background: var(--md-code-bg-color);
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.65rem;
+  padding: 1.1rem 1.2rem;
+  margin: 1rem 0 0.6rem;
+}
+
+.tco-calc__inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem 1.2rem;
+}
+
+.tco-calc__label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+  color: var(--md-default-fg-color);
+}
+
+.tco-calc__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.45rem;
+}
+
+.tco-calc__preset {
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: 0.4rem;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.tco-calc__preset:hover,
+.tco-calc__preset--active {
+  border-color: var(--md-typeset-a-color);
+  background: var(--md-accent-fg-color--transparent);
+}
+
+.tco-calc__slider-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tco-calc__range {
+  flex: 1;
+  accent-color: var(--md-typeset-a-color);
+  cursor: pointer;
+}
+
+.tco-calc__number {
+  width: 5.2rem;
+  text-align: right;
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: 0.4rem;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.76rem;
+  font-family: inherit;
+}
+
+.tco-calc__unit {
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--light);
+  white-space: nowrap;
+}
+
+.tco-calc__summary {
+  margin-top: 0.9rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: 0.45rem;
+  background: var(--md-default-bg-color);
+  border: 1px solid var(--md-default-fg-color--lightest);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  font-size: 0.76rem;
+}
+
+.tco-calc__summary-sub {
+  color: var(--md-default-fg-color--light);
+}
+
+.tco-calc__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.tco-calc__card {
+  background: var(--md-default-bg-color);
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.55rem;
+  padding: 0.85rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.tco-calc__card--best {
+  border-color: var(--md-typeset-a-color);
+}
+
+.tco-calc__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.tco-calc__provider {
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.tco-calc__badge {
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: var(--md-accent-fg-color--transparent);
+  color: var(--md-typeset-a-color);
+  white-space: nowrap;
+}
+
+.tco-calc__price {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--md-typeset-a-color);
+  line-height: 1.2;
+}
+
+.tco-calc__tier {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--md-default-fg-color);
+}
+
+.tco-calc__note {
+  margin: 0.15rem 0 0.45rem !important;
+  font-size: 0.68rem;
+  color: var(--md-default-fg-color--light);
+  line-height: 1.4;
+  flex: 1;
+}
+
+.tco-calc__btn {
+  font-size: 0.68rem !important;
+  padding: 0.35rem 0.65rem !important;
+  text-align: center;
+}
+
+.tco-calc__vps-links {
+  margin: 0 !important;
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
+@media screen and (max-width: 54em) {
+  .tco-calc__inputs,
+  .tco-calc__cards {
+    grid-template-columns: 1fr;
+  }
+}
