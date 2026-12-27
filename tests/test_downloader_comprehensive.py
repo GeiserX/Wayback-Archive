@@ -1,6 +1,7 @@
 """Comprehensive tests for downloader module to achieve 90%+ coverage."""
 
 import os
+from datetime import datetime
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -23,11 +24,6 @@ def _make_downloader(wayback_url=None, **env_overrides):
     return WaybackDownloader(config)
 
 
-def _cleanup_env(*keys):
-    for k in keys:
-        os.environ.pop(k, None)
-
-
 # ===================================================================
 # _parse_wayback_url
 # ===================================================================
@@ -35,9 +31,6 @@ def _cleanup_env(*keys):
 
 class TestParseWaybackUrl:
     """Tests for Wayback URL parsing."""
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_valid_url_with_http(self):
         dl = _make_downloader("https://web.archive.org/web/20250417203037/http://example.com/path")
@@ -63,7 +56,7 @@ class TestParseWaybackUrl:
     def test_short_timestamp_padded(self):
         """Short timestamps get zero-padded."""
         dl = _make_downloader("https://web.archive.org/web/2025/http://example.com/")
-        assert dl.original_datetime is not None
+        assert dl.original_datetime == datetime(2025, 1, 1)
 
     def test_invalid_url_raises(self):
         """Invalid Wayback URL format raises ValueError."""
@@ -76,7 +69,7 @@ class TestParseWaybackUrl:
         """If timestamp can't be parsed, falls back to current time."""
         # This uses a timestamp that will fail datetime parsing via the regex path
         dl = _make_downloader("https://web.archive.org/web/99999999999999/http://example.com/")
-        assert dl.original_datetime is not None
+        assert abs((dl.original_datetime - datetime.now()).total_seconds()) < 60
 
 
 # ===================================================================
@@ -87,9 +80,6 @@ class TestParseWaybackUrl:
 class TestIsInternalUrl:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_same_domain(self):
         assert self.dl._is_internal_url("http://example.com/page") is True
@@ -144,9 +134,6 @@ class TestIsSquarespaceCdn:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_static1(self):
         assert self.dl._is_squarespace_cdn("https://static1.squarespace.com/file.css") is True
 
@@ -168,9 +155,6 @@ class TestIsSquarespaceCdn:
 class TestPatternDetection:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_tracker_patterns(self):
         assert self.dl._is_tracker("https://googletagmanager.com/gtag.js") is True
@@ -207,9 +191,6 @@ class TestPatternDetection:
 class TestConvertToWaybackUrl:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_already_wayback_url(self):
         url = "https://web.archive.org/web/20250417203037/http://example.com/"
@@ -262,9 +243,6 @@ class TestConvertToWaybackUrl:
 class TestExtractOriginalUrl:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_absolute_wayback_url(self):
         path = "https://web.archive.org/web/20250417203037/https://example.com/page.html"
@@ -321,9 +299,6 @@ class TestNormalizeUrl:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_relative_to_absolute(self):
         result = self.dl._normalize_url("/page", "http://example.com/")
         assert result == "http://example.com/page"
@@ -371,9 +346,6 @@ class TestNormalizeUrl:
 class TestGetLocalPath:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_html_file(self):
         path = self.dl._get_local_path("http://example.com/page.html")
@@ -435,9 +407,6 @@ class TestGetRelativeLinkPath:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_page_gets_html_extension(self):
         self.dl._current_page_url = "http://example.com/index.html"
         result = self.dl._get_relative_link_path("http://example.com/about", "page")
@@ -496,9 +465,6 @@ class TestToRelativePath:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_with_current_page(self):
         self.dl._current_page_url = "http://example.com/blog/post.html"
         result = self.dl._to_relative_path("/images/pic.jpg")
@@ -525,9 +491,6 @@ class TestFallbackTimestamps:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_generates_at_most_three(self):
         variants = self.dl._fallback_timestamps()
         assert 0 < len(variants) <= 3
@@ -552,9 +515,6 @@ class TestFallbackTimestamps:
 class TestIsCorruptedFont:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_html_content_in_woff(self):
         content = b"<!DOCTYPE html><html><body>Error</body></html>"
@@ -593,9 +553,6 @@ class TestIsCorruptedFont:
 class TestGetFileTypeFromUrl:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_html(self):
         assert self.dl._get_file_type_from_url("http://example.com/page.html") == "HTML"
@@ -644,9 +601,6 @@ class TestOptimizeHtml:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_optimization_enabled(self):
         self.dl.config.optimize_html = True
         html = "<html> <body>  <p>  Test  </p>  </body> </html>"
@@ -680,9 +634,6 @@ class TestOptimizeHtml:
 class TestMinification:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_js_minification_disabled(self):
         self.dl.config.minify_js = False
@@ -726,9 +677,6 @@ class TestExtractCssUrls:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_import_url(self):
         css = '@import url("http://example.com/reset.css");'
         urls = self.dl._extract_css_urls(css, "http://example.com/")
@@ -770,9 +718,6 @@ class TestRewriteCssUrls:
         self.dl = _make_downloader()
         self.dl._current_page_url = "http://example.com/css/style.css"
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_wayback_url_rewritten(self):
         css = "body { background: url(https://web.archive.org/web/20250417203037im_/http://example.com/bg.jpg); }"
         result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css")
@@ -806,9 +751,6 @@ class TestRewriteCssUrls:
 class TestRemoveCorruptedFontsFromCss:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_no_corrupted_fonts(self):
         css = "@font-face { src: url('/fonts/regular.woff2'); }"
@@ -848,9 +790,6 @@ class TestRemoveLegacyFontFormats:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_removes_eot_reference(self):
         css = "@font-face { src: url('font.eot'); src: url('font.woff'); }"
         result = self.dl._remove_legacy_font_formats_from_css(css)
@@ -881,9 +820,6 @@ class TestRemoveLegacyFontFormats:
 class TestCheckAndRemoveCorruptedFontsInCss:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     @patch.object(
         WaybackDownloader,
@@ -921,12 +857,15 @@ class TestCheckAndRemoveCorruptedFontsInCss:
         # Should not make any HTTP requests for already-known corrupted fonts
         self.dl.session.get = Mock(side_effect=Exception("Should not be called"))
         self.dl._check_and_remove_corrupted_fonts_in_css(css, "http://example.com/")
+        self.dl.session.get.assert_not_called()
 
     def test_handles_request_exception(self):
         self.dl.session.get = Mock(side_effect=Exception("Network error"))
         css = "@font-face { src: url('http://example.com/font.woff'); }"
         # Should not raise
-        self.dl._check_and_remove_corrupted_fonts_in_css(css, "http://example.com/")
+        result = self.dl._check_and_remove_corrupted_fonts_in_css(css, "http://example.com/")
+        assert result == css
+        self.dl.session.get.assert_called_once()
 
     def test_relative_font_url(self):
         """Relative font URLs should be resolved to absolute before checking."""
@@ -949,9 +888,6 @@ class TestCheckAndRemoveCorruptedFontsInCss:
 class TestExtractJsUrls:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_fetch_call(self):
         js = 'fetch("http://example.com/api/data")'
@@ -993,9 +929,6 @@ class TestOptimizeImage:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_optimization_disabled(self):
         self.dl.config.optimize_images = False
         content = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
@@ -1007,7 +940,7 @@ class TestOptimizeImage:
         content = b"\xff\xd8\xff" + b"\x00" * 100
         # If Pillow is available, it processes; if not, returns original via exception handler
         result = self.dl._optimize_image(content, "JPEG")
-        assert result is not None
+        assert result == content
 
     def test_optimization_error_returns_original(self):
         self.dl.config.optimize_images = True
@@ -1024,9 +957,6 @@ class TestOptimizeImage:
 class TestDownloadFile:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_successful_download(self):
         mock_response = Mock()
@@ -1149,7 +1079,7 @@ class TestDownloadFile:
 
         self.dl.session.get = mock_get
         result = self.dl.download_file("http://example.com/page")
-        assert result is not None
+        assert result == b"<html><body>Real content</body></html>"
 
     def test_404_live_fallback_for_assets(self):
         """On 404 from all wayback timestamps, should try a well-known CDN live for assets."""
@@ -1203,9 +1133,6 @@ class TestDownloadFile:
 class TestProcessHtml:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_removes_wayback_banner(self):
         html = '<html><body><div id="wm-ipp">Banner</div><p>Content</p></body></html>'
@@ -1458,9 +1385,6 @@ class TestDownloadMain:
             dl.config.base_url = base_url
         return dl
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_download_creates_output_dir(self, tmp_path):
         """download() creates the output directory."""
         dl = self._make_dl(tmp_path / "new")
@@ -1486,26 +1410,33 @@ class TestDownloadMain:
         with pytest.raises(RuntimeError, match="Nothing was saved"):
             dl.download()
 
-    def test_download_processes_css_file(self, tmp_path):
+    def test_download_processes_css_file(self, tmp_path, capsys):
         """CSS files should be processed and their URLs extracted."""
         dl = self._make_dl(tmp_path, "http://example.com/style.css")
         dl.config.max_files = 1
         dl.download_file = Mock(return_value=b"body { background: url(/bg.jpg); }")
         dl.download()
+        assert "url(bg.jpg)" in (tmp_path / "style.css").read_text()
+        assert "Found 1 resources in CSS" in capsys.readouterr().out
 
-    def test_download_processes_js_file(self, tmp_path):
+    def test_download_processes_js_file(self, tmp_path, capsys):
         """JavaScript files should be processed."""
         dl = self._make_dl(tmp_path, "http://example.com/app.js")
         dl.config.max_files = 1
         dl.download_file = Mock(return_value=b"var x = 1;")
         dl.download()
+        assert (tmp_path / "app.js").read_bytes() == dl.download_file.return_value
+        assert "Processing JavaScript" in capsys.readouterr().out
 
     def test_download_processes_image_file(self, tmp_path):
         """Image files should be processed (optimization path)."""
         dl = self._make_dl(tmp_path, "http://example.com/image.png")
         dl.config.max_files = 1
         dl.download_file = Mock(return_value=b"\x89PNG\r\n\x1a\n" + b"\x00" * 100)
+        dl._optimize_image = Mock(wraps=dl._optimize_image)
         dl.download()
+        assert (tmp_path / "image.png").read_bytes() == dl.download_file.return_value
+        dl._optimize_image.assert_called_once_with(dl.download_file.return_value, "PNG")
 
     def test_download_processes_font_file(self, tmp_path):
         """Font files should be saved as-is."""
@@ -1513,6 +1444,7 @@ class TestDownloadMain:
         dl.config.max_files = 1
         dl.download_file = Mock(return_value=b"\x00\x01\x00\x00" + b"\x00" * 100)
         dl.download()
+        assert (tmp_path / "font.woff2").read_bytes() == dl.download_file.return_value
 
     def test_download_jquery_cdn_fallback(self, tmp_path):
         """jQuery downloads should try CDN fallback on failure."""
@@ -1525,6 +1457,8 @@ class TestDownloadMain:
         cdn_response.status_code = 200
         dl.session.get = Mock(return_value=cdn_response)
         dl.download()
+        assert dl.session.get.call_args.args[0].startswith("https://code.jquery.com/")
+        assert (tmp_path / "jquery.min.js").read_bytes() == cdn_response.content
 
     def test_download_skips_duplicate_urls(self, tmp_path):
         """Duplicate URLs should be skipped."""
@@ -1552,13 +1486,15 @@ class TestDownloadMain:
         )
         dl.session.get = Mock(return_value=Mock(status_code=404))  # the corrupted-font probe
         dl.download()
+        assert (tmp_path / "fonts.googleapis.com/css-7b4f6597.css").is_file()
 
-    def test_download_content_type_detection_from_content(self, tmp_path):
+    def test_download_content_type_detection_from_content(self, tmp_path, capsys):
         """Content type should be detected from content signatures."""
         dl = self._make_dl(tmp_path, "http://example.com/unknown")
         dl.config.max_files = 1
         dl.download_file = Mock(return_value=b"/* CSS content */ @media screen { body { margin: 0; } }")
         dl.download()
+        assert "Processing CSS" in capsys.readouterr().out
 
     def test_download_unknown_binary(self, tmp_path):
         """Unknown binary content should be saved as-is."""
@@ -1566,6 +1502,7 @@ class TestDownloadMain:
         dl.config.max_files = 1
         dl.download_file = Mock(return_value=b"PK\x03\x04" + b"\x00" * 100)
         dl.download()
+        assert (tmp_path / "file.zip").read_bytes() == dl.download_file.return_value
 
     def test_download_html_with_new_links(self, tmp_path):
         """HTML pages should have links extracted and queued."""
@@ -1596,7 +1533,7 @@ class TestDownloadMain:
         dl.download()
         assert call_count == 2
 
-    def test_download_corrupted_fonts_summary(self, tmp_path):
+    def test_download_corrupted_fonts_summary(self, tmp_path, capsys):
         """Corrupted fonts should be reported in the summary."""
         dl = self._make_dl(tmp_path)
         dl.config.max_files = 1
@@ -1604,6 +1541,7 @@ class TestDownloadMain:
         dl.download_file = Mock(return_value=b"<html><body>Test</body></html>")
         dl._process_html = Mock(return_value=("<html>Test</html>", []))
         dl.download()
+        assert "Corrupted fonts detected and removed: 1" in capsys.readouterr().out
 
     def test_download_skips_fragment_urls(self, tmp_path):
         """Fragment-only URLs should be skipped."""
@@ -1612,6 +1550,7 @@ class TestDownloadMain:
         dl.download_file = Mock(return_value=b"<html><body>Page</body></html>")
         dl._process_html = Mock(return_value=("<html>Page</html>", ["#section"]))
         dl.download()
+        dl.download_file.assert_called_once_with("http://example.com/")
 
 
 # ===================================================================
@@ -1620,10 +1559,6 @@ class TestDownloadMain:
 
 
 class TestConfigAdditional:
-    def teardown_method(self):
-        for key in ["WAYBACK_URL", "MAX_FILES", "OPTIMIZE_HTML", "OUTPUT_DIR"]:
-            os.environ.pop(key, None)
-
     def test_max_files_parsed(self):
         os.environ["WAYBACK_URL"] = "https://web.archive.org/web/20250417203037/http://example.com/"
         os.environ["MAX_FILES"] = "10"
@@ -1658,9 +1593,6 @@ class TestConfigAdditional:
 
 
 class TestCliAdditional:
-    def teardown_method(self):
-        os.environ.pop("WAYBACK_URL", None)
-
     def test_main_generic_exception(self):
         """Generic exceptions should exit with code 1."""
         os.environ["WAYBACK_URL"] = "https://web.archive.org/web/20250417203037/http://example.com/"
@@ -1678,27 +1610,6 @@ class TestCliAdditional:
 
 
 # ===================================================================
-# __main__ coverage
-# ===================================================================
-
-
-class TestMainModule:
-    def teardown_method(self):
-        os.environ.pop("WAYBACK_URL", None)
-
-    def test_main_module_entry(self):
-        """Test __main__.py entry point."""
-        os.environ["WAYBACK_URL"] = "https://web.archive.org/web/20250417203037/http://example.com/"
-
-        with patch("wayback_archive.cli.main"):
-            import importlib
-
-            import wayback_archive.__main__
-
-            importlib.reload(wayback_archive.__main__)
-
-
-# ===================================================================
 # _make_relative_path
 # ===================================================================
 
@@ -1706,9 +1617,6 @@ class TestMainModule:
 class TestMakeRelativePath:
     def setup_method(self):
         self.dl = _make_downloader()
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def test_simple_path(self):
         result = self.dl._make_relative_path("http://example.com/page.html")
@@ -1724,7 +1632,7 @@ class TestMakeRelativePath:
 
     def test_root_path(self):
         result = self.dl._make_relative_path("http://example.com/")
-        assert result is not None
+        assert result == "/index.html"
 
 
 # ===================================================================
@@ -1737,9 +1645,6 @@ class TestContentTypeDetection:
 
     All tests mock download_file to avoid real HTTP requests and use tmp_path.
     """
-
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
 
     def _run_download_with_content(self, tmp_path, base_url, content):
         """Run download with mocked content for one URL; return what was saved
@@ -1871,41 +1776,37 @@ class TestContentTypeDetection:
 
 
 class TestEnvHelpers:
-    def teardown_method(self):
-        for k in ["TEST_BOOL", "TEST_STR"]:
-            os.environ.pop(k, None)
-
-    def test_get_bool_env_true_values(self):
+    def test_get_bool_env_true_values(self, monkeypatch):
         from wayback_archive.config import get_bool_env
 
         for val in ["true", "1", "yes", "on", "TRUE", "True", "YES"]:
-            os.environ["TEST_BOOL"] = val
+            monkeypatch.setenv("TEST_BOOL", val)
             assert get_bool_env("TEST_BOOL") is True
 
-    def test_get_bool_env_false_values(self):
+    def test_get_bool_env_false_values(self, monkeypatch):
         from wayback_archive.config import get_bool_env
 
         for val in ["false", "0", "no", "off", "random"]:
-            os.environ["TEST_BOOL"] = val
+            monkeypatch.setenv("TEST_BOOL", val)
             assert get_bool_env("TEST_BOOL") is False
 
-    def test_get_bool_env_default(self):
+    def test_get_bool_env_default(self, monkeypatch):
         from wayback_archive.config import get_bool_env
 
-        os.environ.pop("TEST_BOOL", None)
+        monkeypatch.delenv("TEST_BOOL", raising=False)
         assert get_bool_env("TEST_BOOL", True) is True
         assert get_bool_env("TEST_BOOL", False) is False
 
-    def test_get_str_env_with_value(self):
+    def test_get_str_env_with_value(self, monkeypatch):
         from wayback_archive.config import get_str_env
 
-        os.environ["TEST_STR"] = "hello"
+        monkeypatch.setenv("TEST_STR", "hello")
         assert get_str_env("TEST_STR") == "hello"
 
-    def test_get_str_env_default(self):
+    def test_get_str_env_default(self, monkeypatch):
         from wayback_archive.config import get_str_env
 
-        os.environ.pop("TEST_STR", None)
+        monkeypatch.delenv("TEST_STR", raising=False)
         assert get_str_env("TEST_STR", "default") == "default"
         assert get_str_env("TEST_STR") is None
 
@@ -1919,9 +1820,6 @@ class TestProcessHtmlEdgeCases:
     def setup_method(self):
         self.dl = _make_downloader()
 
-    def teardown_method(self):
-        _cleanup_env("WAYBACK_URL")
-
     def test_contact_link_in_icon_group_preserved(self):
         """Contact links inside icon groups should be preserved even with remove_clickable_contacts=True."""
         self.dl.config.remove_clickable_contacts = True
@@ -1934,7 +1832,7 @@ class TestProcessHtmlEdgeCases:
         """
         processed, _ = self.dl._process_html(html, "http://example.com/")
         # The link should remain (not be removed or replaced with #)
-        assert "mailto:user@example.com" in processed or "Email" in processed
+        assert 'href="mailto:user@example.com"' in processed
 
     def test_contact_link_remove_anchors(self):
         """Contact links with remove_external_links_remove_anchors should be decomposed."""
@@ -1949,13 +1847,14 @@ class TestProcessHtmlEdgeCases:
         self.dl.config.make_internal_links_relative = False
         html = '<html><body><a href="http://example.com/page.html">Link</a></body></html>'
         processed, _ = self.dl._process_html(html, "http://example.com/index.html")
-        # Should still contain the URL
+        assert 'href="http://example.com/page.html"' in processed
 
     def test_external_stylesheet_removal(self):
         """External stylesheet links (not Google/Squarespace) should be handled."""
         self.dl.config.remove_external_links_keep_anchors = True
         html = '<html><head><link rel="stylesheet" href="http://other.com/style.css"></head><body>Test</body></html>'
         processed, _ = self.dl._process_html(html, "http://example.com/")
+        assert 'href="http://other.com/style.css"' in processed
 
     def test_squarespace_cdn_in_link_tags(self):
         """Squarespace CDN in non-stylesheet link tags should be rewritten."""
@@ -1997,6 +1896,7 @@ class TestProcessHtmlEdgeCases:
         """Script tags where src extraction returns empty should not crash."""
         html = '<html><body><script src="">// empty</script></body></html>'
         processed, _ = self.dl._process_html(html, "http://example.com/")
+        assert '<script src="">// empty</script>' in processed
 
     def test_picture_srcset_without_descriptor(self):
         """Picture srcset items without descriptors should still be processed."""
@@ -2009,11 +1909,13 @@ class TestProcessHtmlEdgeCases:
         </body></html>
         """
         processed, links = self.dl._process_html(html, "http://example.com/index.html")
+        assert 'srcset="img.jpg"' in processed
 
     def test_svg_use_fragment_only(self):
         """SVG use elements with fragment-only xlink:href should be preserved."""
         html = '<html><body><svg><use xlink:href="#icon-email"></use></svg></body></html>'
         processed, _ = self.dl._process_html(html, "http://example.com/")
+        assert 'xlink:href="#icon-email"' in processed
         # Fragment should remain as-is since there's no /web/ prefix to clean
 
     def test_squarespace_cdn_srcset(self):
@@ -2033,8 +1935,10 @@ class TestProcessHtmlEdgeCases:
         """Squarespace CDN in non-stylesheet link tags should be handled."""
         html = '<html><head><link rel="preload" href="https://static1.squarespace.com/static/font.woff2"></head><body>Test</body></html>'
         processed, links = self.dl._process_html(html, "http://example.com/index.html")
+        assert 'href="static1.squarespace.com/static/font.woff2"' in processed
 
     def test_squarespace_cdn_data_attr(self):
         """Squarespace CDN URLs in data-* attributes should be rewritten."""
         html = '<html><body><div data-image="https://images.squarespace-cdn.com/content/v1/photo.jpg">Content</div></body></html>'
         processed, _ = self.dl._process_html(html, "http://example.com/index.html")
+        assert 'data-image="images.squarespace-cdn.com/content/v1/photo.jpg"' in processed

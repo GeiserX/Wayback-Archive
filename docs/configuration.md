@@ -53,7 +53,7 @@ Each on/off option has a pair of flags: `--minify-css` turns it on and `--no-min
 | `--remove-external-links-remove-anchors` | `REMOVE_EXTERNAL_LINKS_REMOVE_ANCHORS` | `false` | Delete external links together with what they wrap. Overrides `REMOVE_EXTERNAL_LINKS_KEEP_ANCHORS`, and deletes contact links instead of pointing them at `#` |
 | `--make-internal-links-relative` | `MAKE_INTERNAL_LINKS_RELATIVE` | `true` | Convert internal links to relative paths. When `false` they keep pointing at the original site's URLs instead of the saved files |
 
-With both external link options `false`, external links stay and point at the live site. Button links (`btn`, `sppb-btn` classes) and links in icon groups are always kept.
+With both external link options `false`, external links stay and point at the live site. The copy always keeps links in icon groups and external links on buttons (`btn` or `sppb-btn`). Contact buttons follow `REMOVE_CLICKABLE_CONTACTS`.
 
 ## Domain
 

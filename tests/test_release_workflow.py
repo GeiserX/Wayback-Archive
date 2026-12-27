@@ -16,6 +16,7 @@ import pytest
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 RELEASE = WORKFLOWS / "release.yml"
 TEXT = RELEASE.read_text()
+JOBS = re.findall(r"^  ([a-z][\w-]*):$", TEXT.split("\njobs:\n", 1)[1], re.MULTILINE)
 
 
 def _job(name):
@@ -46,7 +47,9 @@ def test_workflow_token_is_read_only_by_default():
 
 
 def test_build_job_never_sees_a_secret():
-    assert "secrets." not in _job("build")
+    for name in ("build", "docker-check"):
+        assert "secrets." not in _job(name)
+        assert "if:" not in _header(_job(name))
 
 
 def test_tag_check_runs_on_every_event_before_building():
@@ -56,7 +59,13 @@ def test_tag_check_runs_on_every_event_before_building():
     )
     assert "if:" not in steps[check]
     build = next(i for i, step in enumerate(steps) if "name: Build package" in step)
-    assert check < build
+    install = next(i for i, step in enumerate(steps) if "pip install -r config/requirements-dev.txt" in step)
+    test = next(i for i, step in enumerate(steps) if "pytest tests/" in step)
+    assert check < install <= test < build
+    for archive in ("*.tar.gz", "*.whl"):
+        verify = next(i for i, step in enumerate(steps) if f"pip install dist/{archive}" in step)
+        assert build < verify
+        assert "cd /tmp" in steps[verify] and "'site-packages' in" in steps[verify]
 
 
 def test_build_tools_are_pinned():
@@ -65,10 +74,19 @@ def test_build_tools_are_pinned():
 
 def test_publishing_jobs_run_only_for_a_release():
     # workflow_dispatch is a dry run: it builds and checks, never publishes.
-    for name in ("publish", "docker-publish"):
+    for name in ("publish", "attach", "docker-credentials", "docker-publish"):
         header = _header(_job(name))
         assert "if: github.event_name == 'release'" in header
-        assert "needs: build" in header
+    assert "needs: [build, docker-check, docker-credentials]" in _header(_job("publish"))
+    assert "needs: [build, docker-check, docker-credentials]" in _header(_job("docker-publish"))
+    assert "needs: publish" in _header(_job("attach"))
+
+
+def test_both_image_platforms_build_before_publishing():
+    for name, push in (("docker-check", "false"), ("docker-publish", "true")):
+        step = next(s for s in _steps(_job(name)) if "docker/build-push-action@" in s)
+        assert "platforms: linux/amd64,linux/arm64" in step
+        assert f"push: {push}" in step
 
 
 def test_publish_uses_the_built_artifact_in_the_pypi_environment():
@@ -81,7 +99,7 @@ def test_publish_uses_the_built_artifact_in_the_pypi_environment():
 def test_only_the_publish_job_can_mint_an_oidc_token():
     # id-token: write lets a job prove it is this workflow to PyPI; any other
     # job holding it could publish too.
-    holders = [name for name in ("build", "publish", "docker-publish") if "id-token: write" in _job(name)]
+    holders = [name for name in JOBS if "id-token: write" in _job(name)]
     assert holders == ["publish"]
     assert "id-token: write" in _header(_job("publish"))
     assert TEXT.count("id-token:") == 1
@@ -104,14 +122,15 @@ def test_publish_step_is_the_pinned_pypa_action():
 
 
 def test_jobs_have_no_env_block():
-    for name in ("build", "publish", "docker-publish"):
+    for name in JOBS:
         assert not re.search(r"^    env:", _header(_job(name)), re.MULTILINE)
 
 
 def test_distributions_are_attached_to_the_release():
-    job = _job("publish")
-    assert "contents: write" in _header(job)
-    # Not dist/*: the publish step leaves .publish.attestation files there.
+    job = _job("attach")
+    assert [name for name in JOBS if "contents: write" in _header(_job(name))] == ["attach"]
+    assert "actions/download-artifact@" in job
+    assert "gh release upload" not in _job("publish")
     assert 'gh release upload "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz ' in job
 
 
@@ -119,8 +138,9 @@ def test_docker_image_is_never_tagged_latest():
     job = _job("docker-publish")
     assert "drumsergio/wayback-archive:$VERSION" in job
     assert ":latest" not in job
-    secrets_check = _steps(job)[0]
-    assert "DOCKERHUB_TOKEN" in secrets_check and "exit 1" in secrets_check
+    secrets_check = _steps(_job("docker-credentials"))[0]
+    assert '-z "$DOCKERHUB_USERNAME"' in secrets_check and '-z "$DOCKERHUB_TOKEN"' in secrets_check
+    assert "exit 1" in secrets_check
 
 
 def _image_tags(version, tmp_path):

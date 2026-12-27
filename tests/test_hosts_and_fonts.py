@@ -47,12 +47,6 @@ def _archive(downloader, pages):
     return calls, out.getvalue()
 
 
-@pytest.fixture(autouse=True)
-def _clean_env():
-    yield
-    os.environ.pop("WAYBACK_URL", None)
-
-
 class TestWaybackUrlIsParsedNotPrefixMatched:
     """Only a real web.archive.org URL may skip the Wayback rewrite."""
 

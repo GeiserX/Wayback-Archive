@@ -15,12 +15,6 @@ WAYBACK_URL = "https://web.archive.org/web/20200101000000/http://example.com/"
 SITE = "http://example.com"
 
 
-@pytest.fixture(autouse=True)
-def _clean_env():
-    yield
-    os.environ.pop("WAYBACK_URL", None)
-
-
 def _make_downloader(output_dir, wayback_url=WAYBACK_URL, max_files=None):
     os.environ["WAYBACK_URL"] = wayback_url
     config = Config()

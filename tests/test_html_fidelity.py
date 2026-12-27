@@ -25,22 +25,6 @@ def _make_dl(url="https://site.com/", **env):
     return WaybackDownloader(config)
 
 
-@pytest.fixture(autouse=True)
-def _clean_env():
-    yield
-    for key in (
-        "WAYBACK_URL",
-        "MAKE_WWW",
-        "MAKE_NON_WWW",
-        "OPTIMIZE_IMAGES",
-        "REMOVE_EXTERNAL_LINKS_KEEP_ANCHORS",
-        "REMOVE_EXTERNAL_LINKS_REMOVE_ANCHORS",
-        "MAKE_INTERNAL_LINKS_RELATIVE",
-        "OUTPUT_DIR",
-    ):
-        os.environ.pop(key, None)
-
-
 def _process(dl, html, page="https://site.com/"):
     out, links = dl._process_html(html, page)
     return BeautifulSoup(out, "lxml"), links

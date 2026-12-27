@@ -10,12 +10,18 @@ on:
   # or the version check fails.
   workflow_dispatch:
 
+# One run per release. A second one waits: cancelling could stop a publish halfway.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
 
@@ -47,6 +53,11 @@ jobs:
         python -m pip install --upgrade pip
         pip install build==1.6.1 twine==7.0.0
 
+    - name: Test the release
+      run: |
+        pip install -r config/requirements-dev.txt
+        pytest tests/ -q
+
     - name: Build package
       run: python -m build
 
@@ -62,6 +73,12 @@ jobs:
         /tmp/sdist-check/bin/pip install dist/*.tar.gz
         cd /tmp && /tmp/sdist-check/bin/python -c "import os, wayback_archive, wayback_archive.downloader; p = os.path.dirname(wayback_archive.__file__); assert 'site-packages' in p, p; print('sdist ok', wayback_archive.__version__, p)"
 
+    - name: Verify the wheel installs
+      run: |
+        python -m venv /tmp/wheel-check
+        /tmp/wheel-check/bin/pip install dist/*.whl
+        cd /tmp && /tmp/wheel-check/bin/python -c "import os, wayback_archive, wayback_archive.downloader; p = os.path.dirname(wayback_archive.__file__); assert 'site-packages' in p, p; print('wheel ok', wayback_archive.__version__, p)"
+
     - name: Upload built distributions
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
@@ -69,20 +86,53 @@ jobs:
         path: dist/*
         if-no-files-found: error
 
+  docker-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+    - name: Check both image builds
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        platforms: linux/amd64,linux/arm64
+        push: false
+
+  docker-credentials:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - name: Check the Docker Hub secrets are set
+      env:
+        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      run: |
+        if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+          echo "::error::DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is not set; no image was published."
+          exit 1
+        fi
+
   # Publishes exactly the files the build job checked. Only a published release
-  # gets here; a dispatched run stops after the build.
+  # gets here; a dispatched run stops after both builds.
   #
   # Trusted Publishing: PyPI trusts this workflow in the `pypi` environment and
   # exchanges the job's OIDC token for a short-lived upload token, so no PyPI
   # secret exists anywhere. The action also uploads attestations for each file.
   publish:
     if: github.event_name == 'release'
-    needs: build
+    needs: [build, docker-check, docker-credentials]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: pypi
     permissions:
-      # Attaches the distributions to the GitHub release.
-      contents: write
       # Proves to PyPI that this job is the trusted publisher.
       id-token: write
 
@@ -96,8 +146,21 @@ jobs:
     - name: Publish to PyPI
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
-    # Named by extension: the publish step leaves a .publish.attestation file
-    # beside each distribution in dist/.
+  attach:
+    if: github.event_name == 'release'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download built distributions
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: wayback-archive-dist
+        path: dist
+
     - name: Attach the distributions to the GitHub release
       env:
         GH_TOKEN: ${{ github.token }}
@@ -107,20 +170,11 @@ jobs:
   # :latest, for amd64 and arm64.
   docker-publish:
     if: github.event_name == 'release'
-    needs: build
+    needs: [build, docker-check, docker-credentials]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
-    - name: Check the Docker Hub secrets are set
-      env:
-        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-        DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      run: |
-        if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
-          echo "::error::DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is not set; no image was published."
-          exit 1
-        fi
-
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false

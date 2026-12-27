@@ -1,12 +1,12 @@
-# Floors are the oldest versions the code works with, not the newest release:
-# a fresh install still gets the latest, and a user with an older pinned
-# environment is not forced to upgrade. Dependabot keeps them (increase-if-necessary).
-requests>=2.32.0
+# CI tests these minimum versions on Python 3.10 each week.
+# A fresh install can use newer versions. Review the minimums by hand.
+requests>=2.33.0
 beautifulsoup4>=4.12.0
 minify-html>=0.15.0
 rcssmin>=1.1.0
 rjsmin>=1.2.0
-Pillow>=10.0.0
+Pillow>=12.3.0; python_version < "3.11"
+Pillow>=13.0.0; python_version >= "3.11"
 lxml>=5.0.0
-urllib3>=2.0.0
+urllib3>=2.8.1
 python-dotenv>=1.0.0

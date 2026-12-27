@@ -1,10 +1,12 @@
 # Agent Instructions
 
+Keep credentials in environment variables or a vault. Never commit them.
+
 ## Project
 
 - `wayback_archive/cli.py`: the `wayback-archive` entry point; loads `.env` from the working directory and runs the download.
 - `wayback_archive/config.py`: every setting, read from environment variables (`WAYBACK_URL`, `OUTPUT_DIR`, `MAX_FILES`, ...).
-- `wayback_archive/downloader.py`: everything else, in `WaybackDownloader`. The crawl loop is `download()` (a queue of URLs, each fetched through `_crawl_url()` and `download_file()`); the rewriting of saved files is `_process_html()` for pages and `_rewrite_css_urls()` for stylesheets; where a file lands on disk is `_get_local_path()`.
+- `wayback_archive/downloader.py`: everything else, in `WaybackDownloader`. `_crawl_url()` resolves a reference. The crawl loop in `download()` calls `download_file()` to fetch each URL. `_process_html()` rewrites pages and `_rewrite_css_urls()` rewrites stylesheets. `_get_local_path()` chooses where to save each file.
 - `tests/`: pytest. `tests/conftest.py` has an autouse guard that refuses every connection that is not to localhost, so a test needs mocked responses or a local server.
 - `docs/`: the Zensical site (`zensical.toml`), built with `--strict` and checked by `.github/scripts/site-check.py`, so a broken link or a page missing from `nav` in `zensical.toml` fails CI.
 
@@ -14,35 +16,12 @@ Lint, format and test exactly as CI does:
 ruff check wayback_archive tests
 ruff format --check wayback_archive tests
 mypy wayback_archive
-pytest tests/ -q
+pytest tests/ -q --cov=wayback_archive --cov-fail-under=85
 ```
 
 `ruff format wayback_archive tests` (without `--check`) fixes the formatting in place.
 
 `wayback_archive/__init__.py` holds `__version__` and must import nothing: the release workflow reads it with no dependencies installed.
-
-This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
-
-> **Architecture in one line:** Issues live in a local Dolt database
-> (`.beads/dolt/`); cross-machine sync uses `bd dolt push/pull` (a
-> git-compatible protocol), stored under `refs/dolt/data` on your git
-> remote — separate from `refs/heads/*` where your code lives.
-> `.beads/issues.jsonl` is a passive export, not the wire protocol.
->
-> See [SYNC_CONCEPTS.md](https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md)
-> for the one-screen overview and anti-patterns (don't treat JSONL as the
-> source of truth; don't `bd import` during normal operation; don't
-> reach for third-party Dolt hosting before trying the default).
-
-## Quick Reference
-
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work atomically
-bd close <id>         # Complete work
-bd dolt push          # Push beads data to remote
-```
 
 ## Non-Interactive Shell Commands
 
@@ -67,6 +46,8 @@ cp -rf source dest          # NOT: cp -r source dest
 - `ssh` - use `-o BatchMode=yes` to fail instead of prompting
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
+
+External contributors can skip bd and use [GitHub issues](https://github.com/GeiserX/Wayback-Archive/issues).
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:6cd5cc61 -->
 ## Beads Issue Tracker

@@ -23,10 +23,6 @@ class TestSanitizeOutputRelpath:
         self.config = Config()
         self.downloader = WaybackDownloader(self.config)
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-
     @pytest.mark.parametrize(
         "raw,expected",
         [
@@ -73,10 +69,6 @@ class TestResolveOutputPath:
         self.config.output_dir = "/tmp/wayback-archive-test-output"
         self.downloader = WaybackDownloader(self.config)
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-
     def test_benign_path_resolves_inside_output_dir(self):
         """A normal asset path lands where it always did."""
         resolved = self.downloader._resolve_output_path("a/b/c.png")
@@ -109,10 +101,6 @@ class TestGetLocalPathContainment:
         self.config = Config()
         self.config.output_dir = "/tmp/wayback-archive-test-output"
         self.downloader = WaybackDownloader(self.config)
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
 
     @pytest.mark.parametrize(
         "url",
@@ -176,10 +164,6 @@ class TestGetLocalPathContainment:
 
 class TestDownloadTraversalEndToEnd:
     """Reproduce GHSA-mw6m-6mxq-gmj5 through the real download() path."""
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
 
     @pytest.mark.parametrize(
         "payload_path",

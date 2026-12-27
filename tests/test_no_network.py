@@ -64,3 +64,11 @@ def test_a_swallowed_guard_error_still_fails_the_test(tmp_path):
     )
     assert result.returncode == 1, result.stdout
     assert "real network connection to [('192.0.2.1', 80)]" in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize("host", ["unresolved.invalid", b"unresolved.invalid"])
+def test_a_name_lookup_is_refused_before_dns(host, _no_network):
+    with pytest.raises(RuntimeError, match="real network connection"):
+        socket.getaddrinfo(host, 80)
+    assert _no_network == [(host, 80)]
+    _no_network.clear()

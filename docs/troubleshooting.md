@@ -38,8 +38,6 @@ python3 -m http.server 8080  # Use a different port
 - **Legacy formats**: `.eot` and `.svg` entries are dropped from an `@font-face` rule that also lists `.woff2`, `.woff` or `.ttf`. A rule with only legacy formats keeps them, so the font still has a source
 - **Missing fonts**: Some fonts may not exist in the Wayback Machine archive
 
-See [Font Loading Research Notes](https://github.com/GeiserX/Wayback-Archive/blob/main/docs/FONT_LOADING.md) for details.
-
 ## Words run together or code blocks lose their indentation
 
 HTML minification (`OPTIMIZE_HTML=true`) removes the space between inline elements such as `<span>a</span> <span>b</span>` and collapses text styled `white-space: pre`. It is off by default; leave it off when the copy has to look like the original.
@@ -47,8 +45,8 @@ HTML minification (`OPTIMIZE_HTML=true`) removes the space between inline elemen
 ## Missing links or icons
 
 - Icon groups (social media, contacts) are preserved automatically
-- Button links with `sppb-btn` or `btn` classes are preserved
-- Set `REMOVE_CLICKABLE_CONTACTS=false` to keep `tel:` and `mailto:` links
+- Buttons with the `sppb-btn` or `btn` class always keep external links.
+- Set `REMOVE_CLICKABLE_CONTACTS=false` to keep `tel:` and `mailto:` links, including those on buttons.
 
 ## jQuery or libraries not loading
 
