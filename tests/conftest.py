@@ -65,3 +65,8 @@ def _no_network(monkeypatch):
     yield blocked
     if blocked:
         pytest.fail(f"test tried a real network connection to {blocked!r}; mock it")
+
+
+@pytest.fixture
+def out(tmp_path):
+    return tmp_path / "out"

@@ -1,0 +1,5 @@
+from tests.fake_wayback import saved_html
+
+
+def test_tracking_frame(out):
+    assert "googletagmanager" in saved_html(out, '<iframe src="https://www.googletagmanager.com/ns.html"></iframe>')
