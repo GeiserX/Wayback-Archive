@@ -24,7 +24,7 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
-- The minimum versions of three dependencies are higher: `urllib3` 2.8.1, `requests` 2.33.0 and `Pillow` 12.3.0 (13.0.0 from Python 3.11 on). With `urllib3` 2.0.0 an answer of 658 bytes could take 940 MB of memory, past the limit on the size of a file.
+- The minimum versions of four dependencies are higher: `urllib3` 2.8.1, `requests` 2.33.0, `Pillow` 12.3.0 (13.0.0 from Python 3.11 on) and `beautifulsoup4` 4.12.3. With `beautifulsoup4` 4.12.0 a start page of deeply nested tags ended the run, and 4.12.1 and 4.12.2 leave an empty `<a>` around the text of a removed link. With `urllib3` 2.0.0 an answer of 658 bytes could take 940 MB of memory, past the limit on the size of a file.
 
 ### Fixed
 
