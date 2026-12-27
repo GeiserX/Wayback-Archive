@@ -2416,6 +2416,9 @@ class WaybackDownloader:
             if style_tag.string:
                 style_tag.string = resolve_css(style_tag.string)
 
+    # The longest <base href> a page's links are resolved against.
+    MAX_BASE_LENGTH = 2048
+
     def _process_html(self, html: str, base_url: str) -> tuple[str, list[str]]:
         """Process HTML content and extract links."""
         self._current_page_url = base_url
@@ -2427,7 +2430,10 @@ class WaybackDownloader:
         # page's own file, and a base left in the output would re-base them.
         base_tag = soup.find("base", href=True)
         if base_tag is not None:
-            base_url = self._normalize_url(_attr_text(base_tag, "href"), base_url)
+            # Every relative link grows by the length of the base, so a long one
+            # multiplies the page in memory. No real address is that long.
+            if len(_attr_text(base_tag, "href")) <= self.MAX_BASE_LENGTH:
+                base_url = self._normalize_url(_attr_text(base_tag, "href"), base_url)
             del base_tag["href"]
             if not base_tag.attrs:
                 base_tag.decompose()
@@ -2609,9 +2615,22 @@ class WaybackDownloader:
             else:
                 frame["src"] = self._unwrap_wayback(_attr_text(frame, "src"))
 
-        # Process links
-        for link in soup.find_all("a", href=True):
-            if link is None:
+        # Process links. The walk covers every element, to know which are, or are
+        # inside, a floating-buttons container or an icon group: a walk up from
+        # each link instead is quadratic on deeply nested pages.
+        floating: set[int] = set()
+        icon_group: set[int] = set()
+        for link in soup.find_all(True):
+            # Inside a link that is gone. Not link.decomposed: on a live tag it
+            # searches the whole subtree for a child of that name.
+            if "_decomposed" in vars(link):
+                continue
+            classes = _attr_text(link, "class").lower()
+            if id(link.parent) in floating or "botonesflotantes" in classes or "sp-footeredu" in _attr_text(link, "id"):
+                floating.add(id(link))
+            if id(link.parent) in icon_group or "icons-group" in classes:
+                icon_group.add(id(link))
+            if link.name != "a":
                 continue
             href = _attr_text(link, "href")
             if not href:
@@ -2621,24 +2640,7 @@ class WaybackDownloader:
                 continue
 
             # Check if this link is inside a floating buttons container BEFORE processing
-            is_floating_button = False
-            parent_classes: list[str] = []
-            parent = link.find_parent()
-            while parent and parent.name:  # parent.name checks if it's a valid tag
-                parent_class = parent.get("class")
-                if parent_class:
-                    if isinstance(parent_class, list):
-                        parent_classes.extend(parent_class)
-                    else:
-                        parent_classes.append(str(parent_class))
-                parent_id = parent.get("id", "")
-                if parent_id and "sp-footeredu" in str(parent_id):
-                    is_floating_button = True
-                parent = parent.find_parent()
-
-            is_floating_button = is_floating_button or any(
-                "botonesflotantes" in str(cls).lower() for cls in parent_classes
-            )
+            is_floating_button = id(link.parent) in floating
 
             # For floating button links, preserve them as-is (don't process wayback URLs)
             if is_floating_button:
@@ -2716,19 +2718,7 @@ class WaybackDownloader:
 
             # Handle contact links (but preserve floating buttons and icon groups - already handled above)
             # Check if link is in an icon group before removing contact links
-            parent = link.parent
-            is_in_icon_group = False
-            while parent is not None:
-                parent_class_value = parent.get("class")
-                if parent_class_value:
-                    if isinstance(parent_class_value, list):
-                        parent_classes_str = " ".join(parent_class_value)
-                    else:
-                        parent_classes_str = str(parent_class_value)
-                    if "sppb-icons-group-list" in parent_classes_str or "icons-group" in parent_classes_str.lower():
-                        is_in_icon_group = True
-                        break
-                parent = parent.parent if hasattr(parent, "parent") else None
+            is_in_icon_group = id(link.parent) in icon_group
 
             if (
                 self.config.remove_clickable_contacts
@@ -2771,21 +2761,6 @@ class WaybackDownloader:
                     continue
 
                 # Preserve links in icon groups (sppb-icons-group-list) - these are social media icons
-                # Check if the link is inside an icon group list
-                parent = link.parent
-                is_in_icon_group = False
-                while parent is not None:
-                    parent_class_value = parent.get("class")
-                    if parent_class_value:
-                        if isinstance(parent_class_value, list):
-                            parent_classes_str = " ".join(parent_class_value)
-                        else:
-                            parent_classes_str = str(parent_class_value)
-                        if "sppb-icons-group-list" in parent_classes_str or "icons-group" in parent_classes_str.lower():
-                            is_in_icon_group = True
-                            break
-                    parent = parent.parent if hasattr(parent, "parent") else None
-
                 if is_in_icon_group:
                     # Preserve icon group links - just clean up the href (remove wayback prefix)
                     link["href"] = original_url
@@ -2795,7 +2770,13 @@ class WaybackDownloader:
                     link.decompose()
                 elif self.config.remove_external_links_keep_anchors:
                     # Drop the link but keep what it wrapped: text, images, markup
-                    link.unwrap()
+                    # A hidden tag prints its children only. unwrap() gives the same
+                    # page, in time quadratic in the number of children.
+                    link.hidden = True
+                    link.attrs = {}
+                    # What it held is no longer inside a container.
+                    floating.discard(id(link))
+                    icon_group.discard(id(link))
                 else:
                     link["href"] = original_url
                 continue

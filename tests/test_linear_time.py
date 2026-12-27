@@ -61,6 +61,11 @@ HOSTILE = {
     "a charset that no browser knows": lambda dl: dl._decode_text(
         b"<meta charset=punycode>-" + b"b" * 1000000 + b"\xe9", None, True
     ),
+    "links in deeply nested tags": lambda dl: _page(dl, "<div>" * 5000 + "<a href=x>x</a>" * 5000),
+    "links after unclosed font tags": lambda dl: _page(dl, "<li><font size=2><a href=x.html>x</a>\n" * 4000),
+    "an external link around many elements": lambda dl: _page(
+        dl, "<a href=http://other.example/>" + "<br>" * 40000 + "</a>"
+    ),
     "a link of slashes": lambda dl: dl._output_relative_url(dl._get_local_path("http://example.com/" + "a/" * 60000)),
 }
 
@@ -76,6 +81,14 @@ def test_hostile_input_takes_linear_time(dl, hostile):
     finally:
         sys.settrace(tracer)
     assert spent < LIMIT
+
+
+def test_a_very_long_base_does_not_multiply_the_page(dl):
+    """Half a page of base address, resolved for thousands of links, took gigabytes."""
+    base = "http://example.com/" + "b" * 3000 + "/"
+    page, links = _page(dl, f"<base href='{base}'>" + "".join(f"<a href='{n}.html'>x</a>" for n in range(50)))
+    assert links == [f"http://example.com/d/{n}.html" for n in range(50)]
+    assert "<base" not in page
 
 
 class TestTheSameReferencesAreFound:
