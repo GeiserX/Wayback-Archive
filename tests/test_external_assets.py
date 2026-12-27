@@ -2,7 +2,6 @@
 
 import json
 import re
-import time
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import unquote, urljoin, urlsplit
@@ -10,7 +9,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import pytest
 from bs4 import BeautifulSoup
 
-from tests.fake_wayback import ORIGIN, REPLAY, STATE_FILE, TS, Crawl, is_complete, local_path, make, page
+from tests.fake_wayback import ORIGIN, REPLAY, STATE_FILE, TS, Crawl, cpu_seconds, is_complete, local_path, make, page
 from wayback_archive.downloader import WaybackDownloader
 
 A, B, C = "https://a.test", "http://img.b.test", "https://c.test:8080"
@@ -322,7 +321,5 @@ def test_a_start_page_that_moved_is_still_shown(out):
 def test_time_is_linear(out):
     body = "".join(f'<img src="{B}/{n}.png">' for n in range(5_000))
     d, _ = make({ORIGIN + "/": page(body)}, out, max_files=1)
-    start = time.perf_counter()
-    d.download()
-    assert time.perf_counter() - start < 10
+    assert cpu_seconds(d.download) < 10
     assert len(json.loads((out / STATE_FILE).read_text())["queue"]) == 5_000

@@ -297,8 +297,18 @@ class TestOneBadPathFailsOneFile:
         assert "logo.png" in files
         assert "Files failed: 1" in out
 
-    def test_page_whose_path_is_a_directory_fails_alone(self, tmp_path):
-        site = "https://example.com"
+    @pytest.mark.parametrize("denied", [False, True])
+    def test_page_whose_path_is_a_directory_fails_alone(self, tmp_path, monkeypatch, denied):
+        """Windows answers "access denied", which must not leave the file waiting for good."""
+        site, write = "https://example.com", WaybackDownloader._write_file
+
+        def write_file(self, path, *args):
+            if path.is_dir():
+                raise PermissionError(13, "Access is denied")
+            return write(self, path, *args)
+
+        if denied:
+            monkeypatch.setattr(WaybackDownloader, "_write_file", write_file)
         # /d.html/i.png is stored first, so /d.html is already a directory.
         page = (
             f'<html><body><img src="{site}/d.html/i.png"><a href="{site}/next.html">n</a>'

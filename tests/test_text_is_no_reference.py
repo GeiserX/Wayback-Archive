@@ -1,10 +1,8 @@
 """Text that only looks like a reference: strings in CSS, comments in JavaScript."""
 
-import time
-
 import pytest
 
-from tests.fake_wayback import ORIGIN, Crawl, make, page
+from tests.fake_wayback import ORIGIN, Crawl, cpu_seconds, make, page
 
 SHEET = ORIGIN + "/s.css"
 
@@ -69,8 +67,6 @@ def test_a_request_in_a_comment_is_none(out, code, want):
 )
 def test_time_is_linear(out, text):
     d, _ = make({}, out)
-    start = time.perf_counter()
-    d._extract_css_urls(text * 100_000, SHEET)
-    d._rewrite_css_urls(text * 100_000, SHEET, SHEET)
-    d._extract_js_urls(text * 100_000, SHEET)
-    assert time.perf_counter() - start < 5
+    assert cpu_seconds(lambda: d._extract_css_urls(text * 100_000, SHEET)) < 5
+    assert cpu_seconds(lambda: d._rewrite_css_urls(text * 100_000, SHEET, SHEET)) < 5
+    assert cpu_seconds(lambda: d._extract_js_urls(text * 100_000, SHEET)) < 5

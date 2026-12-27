@@ -261,7 +261,8 @@ class WaybackDownloader(PageRewriter, Summary):
 
     def _note_unwritable(self, url: str, local_path: Path, error: BaseException) -> None:
         """Have the next run ask again for a file that a repaired folder can take."""
-        if isinstance(error, PermissionError) and str(local_path) != self._start_page:
+        # Windows says "access denied" for a name that a folder has. No repair helps there.
+        if isinstance(error, PermissionError) and str(local_path) != self._start_page and not local_path.is_dir():
             self._unserved[url] = str(local_path)
 
     def _save(self, url: str, local_path: Path, data: bytes | str, encoding: str | None = None) -> None:
