@@ -110,14 +110,14 @@ KNOWN_FEATURES = {
 
 
 def srcset_urls(value: str):
-    """Read each URL up to whitespace. Commas inside a URL can be part of a data URI."""
+    """Read each URL up to ASCII whitespace, as browsers do. Commas inside a URL can be part of a data URI."""
     pos = 0
     while pos < len(value):
-        if value[pos].isspace() or value[pos] == ",":
+        if value[pos] in " \t\n\r\f,":
             pos += 1
             continue
         start = pos
-        while pos < len(value) and not value[pos].isspace():
+        while pos < len(value) and value[pos] not in " \t\n\r\f":
             pos += 1
         url = value[start:pos]
         yield url.rstrip(",")

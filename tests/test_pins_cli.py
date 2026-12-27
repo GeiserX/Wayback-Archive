@@ -165,6 +165,7 @@ def test_refusal_queue(out):
 
 
 def test_ftp_domain():
+    # Today's behaviour, not a goal: an ftp:// address is read as a host named "ftp:".
     assert (
         WaybackDownloader(Config(wayback_url=f"https://web.archive.org{REPLAY}/ftp://x.org/")).config.domain == "ftp:"
     )

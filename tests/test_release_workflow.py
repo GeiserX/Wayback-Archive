@@ -78,7 +78,7 @@ def test_publishing_jobs_run_only_for_a_release():
         header = _header(_job(name))
         assert "if: github.event_name == 'release'" in header
     assert "needs: [build, docker-check, docker-credentials]" in _header(_job("publish"))
-    assert "needs: [build, publish]" in _header(_job("docker-publish"))
+    assert "needs: [build, docker-check, docker-credentials]" in _header(_job("docker-publish"))
     assert "needs: publish" in _header(_job("attach"))
 
 

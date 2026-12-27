@@ -1,3 +1,5 @@
+"""Records today's behaviour, known gaps included. The fix for a gap changes its test."""
+
 import inspect
 
 import wayback_archive

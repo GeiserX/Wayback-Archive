@@ -1,3 +1,5 @@
+"""Records today's behaviour, known gaps included. The fix for a gap changes its test."""
+
 import re
 
 from tests.fake_wayback import TS, Crawl
