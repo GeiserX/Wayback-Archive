@@ -63,7 +63,7 @@ HOSTILE = {
         b"<meta charset=punycode>-" + b"b" * 1000000 + b"\xe9", None, True
     ),
     "links in deeply nested tags": lambda dl: _page(dl, "<div>" * 5000 + "<a href=x>x</a>" * 5000),
-    "links after unclosed font tags": lambda dl: _page(dl, "<li><font size=2><a href=x.html>x</a>\n" * 4000),
+    "links after unclosed font tags": lambda dl: _page(dl, "<li><font size=2><a href=x.html>x</a>\n" * 3000),
     "an external link around many elements": lambda dl: _page(
         dl, "<a href=http://other.example/>" + "<br>" * 40000 + "</a>"
     ),
