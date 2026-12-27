@@ -199,6 +199,16 @@ class TestFontProbes:
         dl._check_and_remove_corrupted_fonts_in_css(_stylesheet(3)["http://example.com/s.css"].decode(), START)
         assert len(asked) == 3 and dl._probe_refusal is None
 
+    def test_a_refused_font_is_probed_for_one_stylesheet_only(self, tmp_path):
+        def asked_for_the_font(sheets):
+            links = "".join(f'<link rel="stylesheet" href="/s{n}.css">' for n in range(sheets))
+            pages = {"http://example.com/": f"<!DOCTYPE html><html><head>{links}</head></html>".encode()}
+            font = _stylesheet(1)["http://example.com/s.css"]
+            pages.update({f"http://example.com/s{n}.css": font for n in range(sheets)})
+            return sum("f0.woff" in url for url in _run(tmp_path / str(sheets), _status(503), pages)[1])
+
+        assert asked_for_the_font(4) == asked_for_the_font(1) > 0
+
     @pytest.mark.parametrize("max_files, probed", [(None, 3), (4, 3), (2, 2), (1, 1)])
     def test_only_font_rules_are_probed_and_only_up_to_max_files(self, tmp_path, max_files, probed):
         css = ".a{background:url(/icon.svg)} /* @font-face{src:url(/old.woff)} */ .b{mask:url(/m.svg)}"
@@ -263,6 +273,12 @@ class TestCutBodies:
         assert dl.download_file("http://example.com/a.png") is None
         # The capture and three other timestamps, once each.
         assert server.hits == 4 and dl._last_failure is None
+
+    def test_another_cut_error_page_is_asked_for_once(self, cutting):
+        dl, server = cutting
+        server.status = 403
+        assert dl.download_file("http://example.com/a.png") is None
+        assert server.hits == 1
 
 
 def _as(url, response):

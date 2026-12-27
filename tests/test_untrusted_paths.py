@@ -162,6 +162,59 @@ class TestCdnFilesStayInTheirFolder:
         # The page's other links are still followed.
         assert (disk / "z.png").read_bytes() == PNG
 
+    @pytest.mark.parametrize("late", [False, True])
+    def test_a_linked_folder_leads_no_file_out(self, monkeypatch, tmp_path, late):
+        """A folder that is a link before the run, or becomes one during it."""
+        out, outside = tmp_path / "out", tmp_path / "outside"
+        out.mkdir()
+        outside.mkdir()
+        try:
+            (tmp_path / "probe").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pytest.skip("this account may not create symlinks")
+        link = out / "d"
+        fetch = WaybackDownloader.download_file
+
+        def fetch_and_link(self, url):
+            if url.endswith("/first.png"):
+                link.symlink_to(outside, target_is_directory=True)
+            return fetch(self, url)
+
+        if late:
+            monkeypatch.setattr(WaybackDownloader, "download_file", fetch_and_link)
+        else:
+            link.symlink_to(outside, target_is_directory=True)
+        pages = {
+            SITE: html('<img src="/first.png"><img src="/d/a.png"><img src="/d/e/b.png"><img src="/z.png">'),
+            **{SITE + name: PNG for name in ("first.png", "d/a.png", "d/e/b.png", "z.png")},
+        }
+        run_cli(monkeypatch, pages, out)
+        assert link.is_symlink()
+        assert not list(outside.iterdir())
+        assert (out / "z.png").read_bytes() == PNG
+
+    def test_links_do_not_walk_the_disk(self, monkeypatch, tmp_path):
+        """realpath once per link of a page a thousand folders deep took minutes on Linux."""
+        dl = _downloader(tmp_path)
+        monkeypatch.setattr(os.path, "realpath", lambda *a, **k: pytest.fail("asked the disk"))
+        assert dl._get_local_path(SITE + "a/b.png") == tmp_path / "a" / "b.png"
+
+    @pytest.mark.parametrize(
+        "css, rewritten",
+        [
+            ("a{b:url(.t/c.png)}", "a{b:url(_t/c.png)}"),
+            ("a{b:URL(.t/c.png)}", "a{b:url(_t/c.png)}"),
+            # A backslash is an escape in CSS, not a folder.
+            (r"a{b:url(img/a\ b.png)}", r"a{b:url(img/a\ b.png)}"),
+        ],
+    )
+    def test_a_relative_url_follows_its_file(self, monkeypatch, tmp_path, css, rewritten):
+        style = css[2:-1]
+        run_cli(monkeypatch, {SITE: html(f"<style>{css}</style><p style='{style}'>x</p>")}, tmp_path, "--no-minify-css")
+        page = (tmp_path / "index.html").read_text()
+        assert rewritten in page
+        assert f'<p style="{rewritten[2:-1]}">' in page
+
 
 GIT_CONFIG = """[core]
 \trepositoryformatversion = 0

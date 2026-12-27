@@ -92,6 +92,13 @@ def test_a_very_long_base_does_not_multiply_the_page(dl):
     assert "<base" not in page
 
 
+def test_hundreds_of_identical_nested_external_links(dl):
+    """bs4 compares two tags by content, all the way down, unless their attributes differ."""
+    page, links = _page(dl, "<a href=/x>x</a>" + "<b>y<a href=//other.example/>" * 300 + "</a></b>z" * 300)
+    assert links == ["http://example.com/x"]
+    assert "other.example" not in page and page.count("<b>") == 300
+
+
 class TestTheSameReferencesAreFound:
     @pytest.mark.parametrize(
         "url", ['url( "/x.png" )', "url('/x.png' )", "url( /x.png )", "URL (/x.png)", 'url(" /x.png")']

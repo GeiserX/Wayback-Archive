@@ -58,7 +58,7 @@ Save the same 50-file copy in `output` without installing Python. See [Getting s
 ```bash
 mkdir -p output
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/output:/output" \
-  drumsergio/wayback-archive:1.6 \
+  drumsergio/wayback-archive:1.6.1 \
   "https://web.archive.org/web/20051231235226/http://www.python.org/" --max-files 50
 ```
 

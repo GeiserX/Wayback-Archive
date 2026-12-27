@@ -927,12 +927,21 @@ class WaybackDownloader:
             relative += "_"
         candidate = output_dir / relative
 
-        root = os.path.realpath(output_dir)
-        resolved = os.path.realpath(candidate)
+        # By name only: every link of a page comes through here, and realpath
+        # takes time that grows with the square of the depth. download() calls
+        # _require_inside_output before it stores anything.
+        root = os.path.abspath(output_dir)
+        resolved = os.path.abspath(candidate)
         if not resolved.startswith(root + os.sep):
             raise UnsafeOutputPathError(f"refusing to write outside output directory: {candidate}")
 
         return candidate
+
+    def _require_inside_output(self, path: Path) -> None:
+        """Raise UnsafeOutputPathError if a symbolic link takes path out of output_dir."""
+        root = os.path.realpath(self.config.output_dir)
+        if not os.path.realpath(path).startswith(root + os.sep):
+            raise UnsafeOutputPathError(f"refusing to write outside output directory: {path}")
 
     def _get_local_path(self, url: str, kind: str | None = None) -> Path:
         """
@@ -1470,8 +1479,8 @@ class WaybackDownloader:
                     return response
                 except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ConnectionError):
                     response.close()
-                    if response.status_code == 404:
-                        # Missing, however little of the error page came.
+                    if response.status_code >= 400:
+                        # An answer, however little of its error page came.
                         response._content, response._content_consumed = b"", True
                         return response
                     cuts += 1
@@ -1833,7 +1842,6 @@ class WaybackDownloader:
             if self._probe_refusal:
                 # The other fonts would be refused too. They are queued, and
                 # download() stops the run if the refusals go on.
-                self._probed_fonts.discard(font_url)
                 break
 
         return css
@@ -2044,6 +2052,8 @@ class WaybackDownloader:
             """A relative url() is right as written, unless its file is stored
             under another name: .thumbs/a.png is _thumbs/a.png."""
             reference = match.group(1).strip()
+            if "\\" in reference:
+                return match.group(0)  # a CSS escape, not a folder separator
             normalized = self._normalize_url(reference, base_url)
             if not (self._is_internal_url(normalized) or self._is_squarespace_cdn(normalized)):
                 return match.group(0)
@@ -2828,7 +2838,7 @@ class WaybackDownloader:
                     # A hidden tag prints its children only. unwrap() gives the same
                     # page, in time quadratic in the number of children.
                     link.hidden = True
-                    link.attrs = {}
+                    link.attrs = {"id": str(id(link))}  # bs4 compares tags by content, recursively
                     # What it held is no longer inside a container.
                     floating.discard(id(link))
                     icon_group.discard(id(link))
@@ -3140,7 +3150,7 @@ class WaybackDownloader:
             # Wayback-form URLs, so a plain url(http://site/bg.png) was
             # downloaded but never repointed at the local copy - the archived
             # page kept calling out to the live site.
-            if "web.archive.org" in style or "/web/" in style or "url(" in style:
+            if "web.archive.org" in style or "/web/" in style or "url(" in style.lower():
                 new_style = self._rewrite_css_urls(style, base_url)
                 # Remove references to corrupted fonts from inline styles
                 new_style = self._remove_corrupted_fonts_from_css(new_style, self._current_page_url)
@@ -3543,6 +3553,7 @@ class WaybackDownloader:
 
                 try:
                     local_path = self._get_local_path(url)
+                    self._require_inside_output(local_path)
                     if self._is_own_file(local_path):
                         raise UnsafeOutputPathError("that name is kept for this tool's own files")
                 except UnsafeOutputPathError as e:
