@@ -55,6 +55,12 @@ HOSTILE = {
         dl, f"<!--[if IE]><{'a' * 80000}<x /web/2020/http://example.com/a.png <![endif]-->"
     ),
     "unclosed meta tags in an old charset": lambda dl: dl._decode_text(b"\xe9" + b"<meta" * 800000, None, True),
+    "meta tags without a charset": lambda dl: dl._decode_text(
+        (b"\xe9" + b"<meta" * 1100 + b"charset=" * 1400).ljust(330000, b"a"), None, True
+    ),
+    "a charset that no browser knows": lambda dl: dl._decode_text(
+        b"<meta charset=punycode>-" + b"b" * 1000000 + b"\xe9", None, True
+    ),
     "a link of slashes": lambda dl: dl._output_relative_url(dl._get_local_path("http://example.com/" + "a/" * 60000)),
 }
 

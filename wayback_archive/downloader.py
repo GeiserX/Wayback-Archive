@@ -1531,6 +1531,13 @@ class WaybackDownloader:
         b: bytes([b]).decode("cp1252") for b in range(0x80, 0xA0) if b not in (0x81, 0x8D, 0x8F, 0x90, 0x9D)
     }
 
+    # Not bs4's own pattern: it may cross into the next tag, and a page of
+    # "<meta" and "charset=" then takes a minute.
+    _DECLARED_CHARSET = re.compile(
+        rb"<\s*meta[^<>]+?charset\s*=\s*[\"']?([^\s/;'\"<>]+)|\A\s*<\?xml[^<>]*?encoding=['\"]([^'\"<>]+)",
+        re.IGNORECASE,
+    )
+
     def _decode_text(self, content: bytes, charset: str | None = None, is_html: bool = False) -> str:
         """
         Decode a page, stylesheet or script without dropping characters.
@@ -1550,9 +1557,9 @@ class WaybackDownloader:
         """
         data, bom_encoding = EncodingDetector.strip_byte_order_mark(content)
         if is_html:
-            # It reads the first 5% with patterns that go quadratic on a run of
-            # "<meta", so give it at most 16 KB to read; browsers stop at 1 KB.
-            declared = EncodingDetector.find_declared_encoding(data[: 20 * 16384], is_html=True)
+            # As far as bs4 looks: further down it can be an example or a script.
+            match = self._DECLARED_CHARSET.search(data, 0, max(2048, len(data) // 20))
+            declared = (match.group(1) or match.group(2)).decode("ascii", "replace") if match else None
         else:
             match = re.match(rb"\s*@charset\s+[\"']([\w.:-]+)[\"']", data, re.IGNORECASE)
             declared = match.group(1).decode("ascii") if match else None
@@ -1562,7 +1569,10 @@ class WaybackDownloader:
                 continue
             try:
                 name = codecs.lookup(candidate).name
-            except LookupError:
+            except (LookupError, ValueError):
+                continue
+            # No browser knows these, and punycode takes quadratic time.
+            if name in ("punycode", "idna"):
                 continue
             # As browsers do: latin-1 and ascii labels mean windows-1252, and
             # a UTF-16 label without a byte order mark means UTF-8.
@@ -1572,7 +1582,7 @@ class WaybackDownloader:
                 name = "utf-8"
             try:
                 return data.decode(name)
-            except UnicodeDecodeError:
+            except (UnicodeError, LookupError):  # LookupError: "hex" and others are no text encoding
                 continue
         # At least as many valid multi-byte sequences as bad bytes: UTF-8
         # with a few stray bytes. Latin-1 text almost never forms one.

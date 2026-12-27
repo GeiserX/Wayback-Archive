@@ -345,6 +345,34 @@ class TestTextIsDecodedNotDropped:
         body = '<html><head><meta charset="Shift_JIS"></head><body>日本語のページ</body></html>'.encode("shift_jis")
         assert "日本語のページ" in self._saved(tmp_path, body)
 
+    def test_a_declaration_far_down_a_large_page(self, tmp_path):
+        """Read within the first 5% of the page, which here is past 16 KB."""
+        title = "<title>日本語</title>".encode("shift_jis")
+        head = b"<html><head><script>/*" + b"x" * 20000 + b'*/</script><meta charset="shift_jis">' + title + b"</head>"
+        html = self._saved(tmp_path, head + b"<body>" + b"<p>row</p>\n" * 45000 + b"</body></html>")
+        assert "<title>日本語</title>" in html
+
+    def test_a_charset_named_later_in_the_text_is_no_declaration(self, tmp_path):
+        body = "<html><body><p>café</p>" + "<p>row</p>\n" * 5000 + '<!-- <meta charset="koi8-r"> --></body></html>'
+        assert "café" in self._saved(tmp_path, body.encode("latin-1"))
+
+    @pytest.mark.parametrize("label", ["hex", "undefined", "punycode", "idna", "a\x00b", "no-such-charset"])
+    def test_a_label_that_is_no_page_encoding_is_skipped(self, tmp_path, label):
+        body = f'<html><head><meta charset="{label}"></head><body>café</body></html>'
+        assert "café" in self._saved(tmp_path, body.encode("latin-1"))
+
+    @pytest.mark.parametrize(
+        "head",
+        [
+            '<?xml version="1.0" encoding="windows-1251"?><html><head>',
+            "<html><head><meta name='a' content='b'><META content='text/html; charset = windows-1251' http-equiv='x'>",
+            "<html><head>< meta charset=windows-1251 />",
+        ],
+    )
+    def test_ways_to_declare(self, tmp_path, head):
+        page = f"{head}</head><body>Привет</body></html>"
+        assert _make_downloader(output_dir=tmp_path)._decode_text(page.encode("cp1251"), is_html=True) == page
+
     def test_http_charset_wins(self, tmp_path):
         body = "<html><body>日本語のページ</body></html>".encode("shift_jis")
         html = self._saved(tmp_path, body, content_type="text/html; charset=Shift_JIS")
