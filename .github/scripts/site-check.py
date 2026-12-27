@@ -8,6 +8,9 @@ usage: python3 -I .github/scripts/site-check.py <site_dir> [zensical.toml]
 Run from the repository root (the workflow does): the config is read from ./zensical.toml
 unless its path is given. No config file is an error, never a skipped pass.
 
+File checks cover href, src, poster, object data and srcset. They skip CSS,
+inline styles and og:image.
+
 Exit 1 on any of these, each printed as one ERROR line:
   - a link or image whose target is not in the built site: a nav entry whose page does not
     exist, a missing image, any other dangling href or src, in any quoting and with HTML
@@ -106,6 +109,26 @@ KNOWN_FEATURES = {
 
 
 
+def srcset_urls(value: str):
+    """Read each URL up to whitespace. Commas inside a URL can be part of a data URI."""
+    pos = 0
+    while pos < len(value):
+        if value[pos].isspace() or value[pos] == ",":
+            pos += 1
+            continue
+        start = pos
+        while pos < len(value) and not value[pos].isspace():
+            pos += 1
+        url = value[start:pos]
+        yield url.rstrip(",")
+        if not url.endswith(","):
+            # Skip the width or pixel density, even if the next URL starts right after the comma.
+            comma = value.find(",", pos)
+            if comma < 0:
+                break
+            pos = comma + 1
+
+
 class Page(HTMLParser):
     """The parts of one built HTML file the checks read, from a real HTML parser: any
     quoting, entities decoded, nothing taken from <script>/<style> text, comments or
@@ -166,9 +189,13 @@ class Page(HTMLParser):
             for key in ("id", "name") if tag == "a" else ("id",):
                 if a.get(key):
                     self.ids.add(a[key])
-        for key in ("href", "src"):
+        for key in ("href", "src", "poster"):
             if key in a:
                 self.urls.append((tag, a[key], self.in_head))
+        if tag == "object" and "data" in a:
+            self.urls.append((tag, a["data"], self.in_head))
+        for url in srcset_urls(a.get("srcset", "")):
+            self.urls.append((tag, url, self.in_head))
         if "data-md-copy-url" in a:
             self.copies.append(a["data-md-copy-url"])
         if tag == "meta" and self.in_head and a.get("name", "").lower() == "description":
@@ -384,6 +411,8 @@ def main(site_dir: str, config_path: str) -> int:
         is_page = named and doc.content and not doc.stub
         if is_page:
             pages.append(page)
+        if doc.article and not doc.open:
+            errors.add(f"{rel}: unclosed <article> at end of page, check for a tag that hides the remaining text")
         for tag in doc.swallowed:
             errors.add(f"{rel}: raw <{tag}> in the page body hides everything after it in a browser")
         for tok in doc.tokens:
