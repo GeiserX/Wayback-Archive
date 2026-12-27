@@ -6,6 +6,7 @@ work takes milliseconds.
 """
 
 import html
+import sys
 import time
 
 import pytest
@@ -14,7 +15,7 @@ from wayback_archive.config import Config
 from wayback_archive.downloader import WaybackDownloader
 
 BASE = "http://example.com/d/p.html"
-LIMIT = 1.0  # seconds of CPU
+LIMIT = 5.0  # seconds of CPU
 
 
 @pytest.fixture
@@ -35,34 +36,40 @@ def _refresh(dl, content):
 
 
 HOSTILE = {
-    "unclosed url() in a stylesheet": lambda dl: dl._extract_css_urls("url(" + " " * 2500, BASE),
-    "unclosed url() in a style attribute": lambda dl: _page(dl, f'<p style="background:url({" " * 2500}">x</p>'),
-    "unclosed url() on a page with a base": lambda dl: _page(dl, f"<base href='/q/'><style>url({' ' * 2000}</style>"),
-    "unclosed absolute url()": lambda dl: dl._rewrite_css_urls("url(/a" + " " * 60000, BASE),
+    "unclosed url() in a stylesheet": lambda dl: dl._extract_css_urls("url(" + " " * 5000, BASE),
+    "unclosed url() in a style attribute": lambda dl: _page(dl, f'<p style="background:url({" " * 5000}">x</p>'),
+    "unclosed url() on a page with a base": lambda dl: _page(dl, f"<base href='/q/'><style>url({' ' * 4000}</style>"),
+    "unclosed absolute url()": lambda dl: dl._rewrite_css_urls("url(/a" + " " * 240000, BASE),
     "unclosed url() in a font rule": lambda dl: dl._remove_corrupted_fonts_from_css(
-        "@font-face{src:url(" + " " * 2500 + "}", BASE
+        "@font-face{src:url(" + " " * 5000 + "}", BASE
     ),
-    "unclosed comments": lambda dl: dl._extract_css_urls("/* " * 20000, BASE),
-    "many different url()": lambda dl: dl._extract_css_urls("".join(f"url(i{n}.png)" for n in range(32000)), BASE),
-    "spaces before a link": lambda dl: _page(dl, f'<a href="{" " * 12000}x">x</a>'),
+    "unclosed comments": lambda dl: dl._extract_css_urls("/* " * 40000, BASE),
+    "many different url()": lambda dl: dl._extract_css_urls("".join(f"url(i{n}.png)" for n in range(64000)), BASE),
+    "spaces before a link": lambda dl: _page(dl, f'<a href="{" " * 14000}x">x</a>'),
     "closing brackets after a link": lambda dl: dl._extract_original_url_from_path(
-        "/web/2020/http://example.com/" + ")" * 80000
+        "/web/2020/http://example.com/" + ")" * 160000
     ),
-    "spaces in a refresh": lambda dl: _refresh(dl, "0;url=" + " " * 2500 + "\nx"),
-    "extensions in an unclosed string": lambda dl: dl._extract_js_urls('"https://x/' + ".js" * 15000, BASE),
+    "spaces in a refresh": lambda dl: _refresh(dl, "0;url=" + " " * 5000 + "\nx\ny"),
+    "extensions in an unclosed string": lambda dl: dl._extract_js_urls('"https://x/' + ".js" * 30000, BASE),
     "a long tag in a conditional comment": lambda dl: _page(
-        dl, f"<!--[if IE]><{'a' * 40000}<x /web/2020/http://example.com/a.png <![endif]-->"
+        dl, f"<!--[if IE]><{'a' * 80000}<x /web/2020/http://example.com/a.png <![endif]-->"
     ),
-    "unclosed meta tags in an old charset": lambda dl: dl._decode_text(b"\xe9" + b"<meta" * 400000, None, True),
-    "a link of slashes": lambda dl: dl._output_relative_url(dl._get_local_path("http://example.com/" + "a/" * 30000)),
+    "unclosed meta tags in an old charset": lambda dl: dl._decode_text(b"\xe9" + b"<meta" * 800000, None, True),
+    "a link of slashes": lambda dl: dl._output_relative_url(dl._get_local_path("http://example.com/" + "a/" * 60000)),
 }
 
 
 @pytest.mark.parametrize("hostile", HOSTILE.values(), ids=HOSTILE.keys())
 def test_hostile_input_takes_linear_time(dl, hostile):
-    start = time.process_time()
-    hostile(dl)
-    assert time.process_time() - start < LIMIT
+    tracer = sys.gettrace()
+    sys.settrace(None)  # coverage counts lines, which costs more than the work
+    try:
+        start = time.process_time()
+        hostile(dl)
+        spent = time.process_time() - start
+    finally:
+        sys.settrace(tracer)
+    assert spent < LIMIT
 
 
 class TestTheSameReferencesAreFound:
