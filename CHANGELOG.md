@@ -20,7 +20,7 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
-- Every refusal by the Wayback Machine now counts toward the stop after 5 in a row. A refusal at another timestamp after a 404, in the lookup of a better capture, or in the middle of a transfer used to mark the file as missing, so an outage could end as a "complete" run with files lost for good. They are now fetched by the next run.
+- Every refusal by the Wayback Machine now counts toward the stop after 5 in a row. A refusal at another timestamp after a 404, in the lookup of a better capture, or in the middle of a transfer used to mark the file as missing, so an outage could end as a "complete" run with files lost for good. When 5 requests in a row are refused, the run stops and the next run tries those files again, after the rest of the queue. They used to go first, so 5 damaged captures next to each other stopped every run at the same place.
 - A transfer cut off halfway is tried again, up to two times.
 - The check for broken fonts in a stylesheet stops at the first refusal. A stylesheet with 40 fonts used to send 40 refused requests before the run could stop. The check also respects `MAX_FILES`, and no longer downloads images named in the stylesheet.
 - A `Retry-After` header that is neither a number nor a date no longer switches the retries off.

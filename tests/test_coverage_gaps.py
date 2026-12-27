@@ -115,7 +115,7 @@ class TestDownloadFileFallbacks:
         assert attempt == 4
 
     def test_404_variant_exception_continues(self):
-        """Exceptions during variant attempts should continue to next variant."""
+        """One failed variant does not hide the next one."""
         import requests
 
         attempt = 0
@@ -130,7 +130,7 @@ class TestDownloadFileFallbacks:
                 resp.raise_for_status = Mock(side_effect=error)
                 resp.content = b""
                 return resp
-            elif attempt <= 3:
+            elif attempt == 2:
                 raise requests.exceptions.ConnectionError("network down")
             else:
                 resp = Mock()
@@ -142,7 +142,7 @@ class TestDownloadFileFallbacks:
         self.dl.session.get = mock_get
         result = self.dl.download_file("http://example.com/style.css")
         assert result == b"found it"
-        assert attempt == 4
+        assert attempt == 3
 
     def test_404_live_fallback_timeout(self):
         """Live URL fallback should handle timeouts gracefully."""

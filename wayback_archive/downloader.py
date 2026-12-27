@@ -1300,7 +1300,11 @@ class WaybackDownloader:
                     except Exception:
                         # If we can't decode, assume it's good
                         return content
-            except requests.exceptions.ConnectionError as e:
+            except (
+                requests.exceptions.ConnectionError,
+                requests.exceptions.Timeout,
+                requests.exceptions.ChunkedEncodingError,
+            ) as e:
                 self._last_failure = self._refusal(e)
                 return None
             except _RejectedResponse:
@@ -1336,11 +1340,8 @@ class WaybackDownloader:
                         variant_url = self._convert_to_wayback_url_with_timestamp(
                             url, timestamp, use_iframe=is_html_page
                         )
-                        variant_response = self._wayback_get(variant_url, timeout=10)
-                        self._last_failure = self._refusal(variant_response)
-                        if self._last_failure:
-                            # Refused after the retries: the other variants would be too.
-                            break
+                        variant_response = self._wayback_get(variant_url, timeout=15)
+                        refusal = self._refusal(variant_response)
                         if variant_response.status_code == 200 and not self._bad_capture_reason(variant_response):
                             content = self._body_of(variant_response)
                             if self._is_corrupted_font(content, url):
@@ -1351,10 +1352,16 @@ class WaybackDownloader:
                                     flush=True,
                                 )
                                 continue  # Try next timestamp
+                            self._last_failure = None
                             return content
                     except Exception as error:
-                        self._last_failure = self._refusal(error)
-                        if self._last_failure:
+                        refusal = self._refusal(error)
+                    # One refusal can be a single damaged capture. Throttling, or
+                    # a second refusal, means the others would be refused too.
+                    if refusal:
+                        refused_before = self._last_failure is not None
+                        self._last_failure = refusal
+                        if refused_before or refusal == "throttled":
                             break
 
                 # All Wayback attempts failed - try a well-known CDN live (only for assets, not HTML pages)
@@ -1444,6 +1451,10 @@ class WaybackDownloader:
                     return response
                 except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ConnectionError):
                     response.close()
+                    if response.status_code == 404:
+                        # Missing, however little of the error page came.
+                        response._content, response._content_consumed = b"", True
+                        return response
                     cuts += 1
                     if cuts > self.BODY_RETRIES:
                         raise
@@ -3468,7 +3479,7 @@ class WaybackDownloader:
 
         # Requests in a row that Wayback throttled or did not answer. Past
         # MAX_CONSECUTIVE_REFUSALS the run stops rather than hammer it, and
-        # those URLs go back in the queue for the next run.
+        # those URLs go to the end of the queue for the next run.
         # None stands for a refused font probe, which queued its URL already.
         refused: list[tuple[str, str] | None] = []
         stop_reason = None
@@ -3573,11 +3584,13 @@ class WaybackDownloader:
                                 f"Stopped: the Wayback Machine refused {len(refused)} requests in a row "
                                 f"(last: {refusal}); try again later"
                             )
-                            # Refused is not missing: the next run retries them.
-                            for refused_url, refused_key in reversed([r for r in refused if r]):
+                            # Refused is not missing: the next run retries them,
+                            # after the rest. At the front, five captures that
+                            # are damaged for good would stop every run there.
+                            for refused_url, refused_key in [r for r in refused if r]:
                                 self.config.visited_urls.discard(refused_key)
                                 failed_urls.remove(refused_url)
-                                queue.appendleft(refused_url)
+                                queue.append(refused_url)
                             in_flight = None
                             break
                         continue

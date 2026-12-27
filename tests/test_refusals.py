@@ -89,8 +89,19 @@ class TestEveryRefusalCounts:
         error, asked, state = _run(tmp_path, answer)
         assert error and "refused 5 requests in a row" in error
         assert len({url.rsplit("/", 1)[-1] for url in asked if "/i" in url}) == 5
-        assert state["queue"] == [f"http://example.com/i{n}.png" for n in range(30)]
+        # At the back: a file that is damaged for good must not block the rest.
+        assert state["queue"] == [f"http://example.com/i{n}.png" for n in [*range(5, 30), *range(5)]]
         assert state["failed_urls"] == []
+
+    def test_damaged_captures_do_not_stop_every_run_at_the_same_place(self, tmp_path):
+        damaged = {f"i{n}.png" for n in range(10, 15)}
+        answer = lambda url: _cut(url) if url.rsplit("/", 1)[-1] in damaged else _response(url, 200, b"PNG")  # noqa: E731
+        first, _, state = _run(tmp_path, answer)
+        assert first and len(state["queue"]) == 20
+        second, _, state = _run(tmp_path, answer)
+        assert {p.name for p in tmp_path.glob("*.png")} == {f"i{n}.png" for n in range(30)} - damaged
+        # Only those five are left, so the run still says that it is not complete.
+        assert second and state["queue"] == [f"http://example.com/i{n}.png" for n in range(10, 15)]
 
     @pytest.mark.parametrize("cdx", [_status(429), _status(503), _down])
     def test_a_refused_index_lookup_is_a_refusal(self, tmp_path, cdx):
@@ -115,6 +126,37 @@ class TestEveryRefusalCounts:
         assert len({url.rsplit("/", 1)[-1] for url in asked if "/i" in url}) == 30
 
 
+class TestFallbackCaptures:
+    """After a 404 up to three other timestamps are asked for."""
+
+    @pytest.mark.parametrize(
+        "answers, body, asked, failure",
+        [
+            ([_cut, _status(200)], b"PNG", 2, None),
+            ([_status(503), _status(404), _status(200)], b"PNG", 3, None),
+            ([_down, _status(503), _status(200)], None, 2, "unavailable"),
+            ([_status(429), _status(200)], None, 1, "throttled"),
+            ([_status(404), _cut, _status(404)], None, 3, "connection"),
+        ],
+        ids=["damaged, good", "refused, missing, good", "refused twice", "throttled", "one refused"],
+    )
+    def test_one_damaged_capture_does_not_hide_a_good_one(self, tmp_path, answers, body, asked, failure):
+        dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path)))
+        later = []
+
+        def get(url, **kwargs):
+            if f"/web/{TS}" in url:
+                return _response(url, 404)
+            later.append(url)
+            response = answers[len(later) - 1](url)
+            response._content = b"PNG" if response.status_code == 200 else b""
+            return response
+
+        dl.session.get = get
+        assert dl.download_file("http://example.com/a.png") == body
+        assert len(later) == asked and dl._last_failure == failure
+
+
 def _stylesheet(fonts):
     rules = "".join(f"@font-face{{font-family:f{n};src:url(/f{n}.woff)}}" for n in range(fonts))
     return {
@@ -131,7 +173,7 @@ class TestFontProbes:
         error, asked, state = _run(tmp_path, answer, _stylesheet(fonts))
         assert error and "refused 5 requests in a row" in error
         assert len([url for url in asked if ".woff" in url]) == 5
-        assert state["queue"] == [f"http://example.com/f{n}.woff" for n in range(fonts)]
+        assert state["queue"] == [f"http://example.com/f{n}.woff" for n in [*range(4, fonts), *range(4)]]
 
     def test_an_archived_error_does_not_end_the_probes(self, tmp_path):
         dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path)))
@@ -157,7 +199,7 @@ class TestFontProbes:
 class _CutsBodies(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.server.hits += 1
-        self.send_response(200)
+        self.send_response(self.server.status)
         self.send_header("Content-Length", "2000")
         self.end_headers()
         self.wfile.write(b"x" * (500 if self.server.hits <= self.server.cuts else 2000))
@@ -167,25 +209,42 @@ class _CutsBodies(http.server.BaseHTTPRequestHandler):
         pass
 
 
+@pytest.fixture
+def cutting(tmp_path):
+    """A downloader whose every request goes to a server that cuts bodies off."""
+    server = http.server.HTTPServer(("127.0.0.1", 0), _CutsBodies)
+    server.status, server.cuts, server.hits = 200, 99, 0
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path)))
+    real = dl.session.get
+    dl.session.get = lambda url, **kwargs: _as(url, real(f"http://127.0.0.1:{server.server_port}/", **kwargs))
+    yield dl, server
+    server.shutdown()
+    server.server_close()
+
+
 class TestCutBodies:
     @pytest.mark.parametrize(
         "cuts, hits, failure", [(0, 1, None), (1, 2, None), (2, 3, None), (3, 3, "connection"), (9, 3, "connection")]
     )
-    def test_a_cut_file_is_asked_for_twice_more(self, tmp_path, cuts, hits, failure):
-        server = http.server.HTTPServer(("127.0.0.1", 0), _CutsBodies)
-        server.cuts, server.hits = cuts, 0
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path)))
-            real = dl.session.get
-            dl.session.get = lambda url, **kwargs: _as(url, real(f"http://127.0.0.1:{server.server_port}/", **kwargs))
-            body = dl.download_file("http://example.com/a.png")
-        finally:
-            server.shutdown()
-            server.server_close()
-        assert body == (None if failure else b"x" * 2000)
+    def test_a_cut_file_is_asked_for_twice_more(self, cutting, cuts, hits, failure):
+        dl, server = cutting
+        server.cuts = cuts
+        assert dl.download_file("http://example.com/a.png") == (None if failure else b"x" * 2000)
         assert server.hits == hits
         assert dl._last_failure == failure
+
+    def test_a_cut_page_is_not_asked_for_again_without_if(self, cutting):
+        dl, server = cutting
+        assert dl.download_file("http://example.com/page") is None
+        assert server.hits == 3 and dl._last_failure == "connection"
+
+    def test_a_cut_404_page_is_a_missing_file(self, cutting):
+        dl, server = cutting
+        server.status = 404
+        assert dl.download_file("http://example.com/a.png") is None
+        # The capture and three other timestamps, once each.
+        assert server.hits == 4 and dl._last_failure is None
 
 
 def _as(url, response):
