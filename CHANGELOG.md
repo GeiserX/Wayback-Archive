@@ -8,6 +8,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [1.7.1] - 2026-12-27
 
+You can go on with an unfinished copy of 1.7.0. After that, 1.7.0 itself may not go on with it any more.
+
 ### Fixed
 
 - **A Wayback address with a short date is read as the archive reads it.** `/web/2015/` gives the capture closest to the end of 2015, but the run said `Capture date: 1 January 2015`. Now it says `2015`, and the summary has the exact date. If that capture is damaged, the search for another one starts at the end of 2015 too, not in January. `--timestamp 2015` still means January 1, 2015.

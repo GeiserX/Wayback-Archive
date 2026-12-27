@@ -237,6 +237,10 @@ class OutputPaths(UrlRules):
         from the rules above, and /A.png has that of /a.png on many disks. The
         first one keeps it and the other gets a hash.
         """
+        # 1.7.0 kept the first letter as it was with -o ".", and its pages have links to that name.
+        folder, name = str(Path(self.config.output_dir)), str(file)
+        if folder == "." and self._names.get(name[:1] + self._name_key(name[1:])) == address:
+            return file
         stem, extension = posixpath.splitext(file.name)
         digest = hashlib.sha1(address.encode("utf-8", "surrogatepass"))
         while self._names.setdefault(self._name_key(file), address) != address:

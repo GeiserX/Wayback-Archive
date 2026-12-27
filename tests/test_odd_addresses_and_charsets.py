@@ -104,3 +104,10 @@ def test_capital_www_with_make_non_www(tmp_path: Path):
     pages = {SITE: html('<a href="http://WWW.VICTIM.EXAMPLE/about">About</a>')}
     out, _ = _run(tmp_path, pages, make_non_www=True, make_internal_links_relative=False, max_files=1)
     assert "www." not in (out / "index.html").read_text(encoding="utf-8").lower()
+
+
+def test_only_the_declaration_of_the_charset_changes(tmp_path: Path):
+    text = "Use charset = windows-1251 for this file"
+    head = f'<meta charset="utf-8" name="description" content="{text}">'
+    out, _ = _run(tmp_path, {SITE: f"<html><head>{head}</head><body>x</body></html>".encode()})
+    assert text in (out / "index.html").read_text(encoding="utf-8")

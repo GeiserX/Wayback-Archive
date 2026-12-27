@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from tests.fake_wayback import ORIGIN, Crawl, make, page
+from wayback_archive.downloader import WaybackDownloader
+from wayback_archive.paths import _fold_name
 
 CDN = "https://images.other.test"
 
@@ -132,3 +134,21 @@ def test_every_way_to_name_the_folder_gives_the_same_files(tmp_path, monkeypatch
     assert len(set(names)) == 5 and all(
         any(f"this is {link}<" in text for text in map(Path.read_text, out.rglob("*.html"))) for link in links
     )
+
+
+def test_a_copy_that_1_7_0_began_in_this_folder_keeps_its_names(tmp_path, monkeypatch):
+    """It told About.html from about.html there, and the saved page has links to both."""
+    monkeypatch.chdir(tmp_path)
+    site = {ORIGIN + "/": page('<a href="/about.html">x</a><a href="/About.html">y</a>')}
+    site |= {f"{ORIGIN}/{name}": page(name) for name in ("about.html", "About.html")}
+
+    def old_key(self, file):
+        return str(file)[:1] + "/".join(map(_fold_name, str(file)[1:].split("/")))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WaybackDownloader, "_name_key", old_key)
+        Crawl(site, ".", max_files=2)
+    run = Crawl(site, ".")
+    links = re.findall(r'href="([^"]+)"', Path("index.html").read_text())
+    assert not run.err and links == ["about.html", "About.html"]
+    assert all(run.downloader._get_local_path(f"{ORIGIN}/{link}") == Path(link) for link in links)
