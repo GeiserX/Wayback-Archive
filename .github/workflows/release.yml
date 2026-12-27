@@ -16,6 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
 
@@ -82,6 +83,7 @@ jobs:
 
   docker-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -101,6 +103,7 @@ jobs:
   docker-credentials:
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
     - name: Check the Docker Hub secrets are set
       env:
@@ -122,6 +125,7 @@ jobs:
     if: github.event_name == 'release'
     needs: [build, docker-check, docker-credentials]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: pypi
     permissions:
       # Proves to PyPI that this job is the trusted publisher.
@@ -141,6 +145,7 @@ jobs:
     if: github.event_name == 'release'
     needs: publish
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
 
@@ -162,6 +167,7 @@ jobs:
     if: github.event_name == 'release'
     needs: [build, publish]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

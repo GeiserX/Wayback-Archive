@@ -20,6 +20,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       # Codecov authenticates the upload with a GitHub OIDC token.
@@ -94,6 +95,7 @@ jobs:
 
   minimum-dependencies:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -118,6 +120,7 @@ jobs:
   # one Python version is enough to catch that.
   test-os:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -153,6 +156,7 @@ jobs:
   # entrypoint is the CLI: with no WAYBACK_URL it exits 2 (usage error) naming it.
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
