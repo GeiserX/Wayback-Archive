@@ -24,7 +24,7 @@ CI runs exactly these, and a pull request merges only when they pass:
 ruff check wayback_archive tests
 ruff format --check wayback_archive tests
 mypy wayback_archive
-pytest tests/ -q
+pytest tests/ -q --cov=wayback_archive --cov-fail-under=85
 ```
 
 `ruff format wayback_archive tests` (without `--check`) fixes the formatting in place.
