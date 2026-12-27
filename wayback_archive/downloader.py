@@ -268,6 +268,8 @@ class WaybackDownloader:
         # "throttled" (429), "unavailable" (5xx or a read timeout after the
         # retries) or "connection" (no answer); None otherwise.
         self._last_failure: str | None = None
+        # The same for the last stylesheet whose fonts were probed.
+        self._probe_refusal: str | None = None
         # Track corrupted font files (HTML error pages instead of actual fonts)
         self.corrupted_fonts: set[str] = set()
         # Font URLs already probed this run, so each is fetched at most once
@@ -1147,9 +1149,10 @@ class WaybackDownloader:
                 timeout=30,
             )
             if response.status_code != 200:
-                raise ValueError(f"CDX answered HTTP {response.status_code}")
+                raise requests.exceptions.HTTPError(response=response)
             rows = response.json()
-        except Exception:
+        except Exception as e:
+            self._last_failure = self._refusal(e)
             self._cdx_failures += 1
             print(
                 "         ⚠️  The Wayback CDX index did not answer, so no other capture could be looked up", flush=True
@@ -1178,7 +1181,11 @@ class WaybackDownloader:
         fallback_url = self._convert_to_wayback_url_with_timestamp(url, timestamp, use_iframe=is_html_page)
         try:
             response = self._wayback_get(fallback_url, timeout=15)
-        except Exception:
+        except Exception as e:
+            self._last_failure = self._refusal(e)
+            return None
+        self._last_failure = self._refusal(response)
+        if self._last_failure:
             return None
         if response.status_code != 200 or self._bad_capture_reason(response):
             print(f"         ⚠️  The capture at {timestamp} is not usable either", flush=True)
@@ -1237,9 +1244,9 @@ class WaybackDownloader:
                 reason = self._bad_capture_reason(response)
                 if reason:
                     return self._fetch_nearest_good_capture(url, reason, is_html_page, response)
-                if response.status_code == 429 or response.status_code >= 500:
+                self._last_failure = self._refusal(response)
+                if self._last_failure:
                     # Still refused after the retries; the plain URL would be too.
-                    self._last_failure = "throttled" if response.status_code == 429 else "unavailable"
                     return None
                 response.raise_for_status()
                 content = self._body_of(response)
@@ -1269,7 +1276,7 @@ class WaybackDownloader:
                         # If we can't decode, assume it's good
                         return content
             except requests.exceptions.ConnectionError as e:
-                self._last_failure = self._connection_failure(e)
+                self._last_failure = self._refusal(e)
                 return None
             except _RejectedResponse:
                 return None
@@ -1305,9 +1312,9 @@ class WaybackDownloader:
                             url, timestamp, use_iframe=is_html_page
                         )
                         variant_response = self._wayback_get(variant_url, timeout=10)
-                        if variant_response.status_code == 429:
-                            # Throttled after the retries: the other variants would be too.
-                            self._last_failure = "throttled"
+                        self._last_failure = self._refusal(variant_response)
+                        if self._last_failure:
+                            # Refused after the retries: the other variants would be too.
                             break
                         if variant_response.status_code == 200 and not self._bad_capture_reason(variant_response):
                             content = self._body_of(variant_response)
@@ -1320,30 +1327,47 @@ class WaybackDownloader:
                                 )
                                 continue  # Try next timestamp
                             return content
-                    except Exception:
-                        continue
+                    except Exception as error:
+                        self._last_failure = self._refusal(error)
+                        if self._last_failure:
+                            break
 
                 # All Wayback attempts failed - try a well-known CDN live (only for assets, not HTML pages)
                 if not is_html_page:
                     return self._fetch_from_live_cdn(url)
-            elif e.response is not None and e.response.status_code == 429:
-                self._last_failure = "throttled"
-            elif e.response is not None and e.response.status_code >= 500:
-                self._last_failure = "unavailable"
-            # Other HTTP errors - skip silently
+            else:
+                # Other HTTP errors - skip silently
+                self._last_failure = self._refusal(e)
         except requests.exceptions.Timeout as e:
-            self._last_failure = (
-                self._connection_failure(e) if isinstance(e, requests.exceptions.ConnectionError) else "unavailable"
-            )
+            self._last_failure = self._refusal(e)
             # Timeout on Wayback - try a well-known CDN live (only for assets)
             if not is_html_page:
                 return self._fetch_from_live_cdn(url)
-        except requests.exceptions.ConnectionError as e:
-            self._last_failure = self._connection_failure(e)
-        except Exception:
-            pass
+        except Exception as e:
+            self._last_failure = self._refusal(e)
 
         return None
+
+    def _refusal(self, outcome) -> str | None:
+        """Why Wayback did not serve a request, from its answer or the error it
+        ended in; None when it did answer (a missing file, an archived error).
+
+        Every request goes through this: one left out lets a run go on asking
+        an archive that is down, and records its files as missing for good.
+        """
+        if isinstance(outcome, requests.exceptions.HTTPError):
+            outcome = outcome.response
+        if isinstance(outcome, requests.exceptions.ConnectionError):
+            return self._connection_failure(outcome)
+        if isinstance(outcome, requests.exceptions.Timeout):
+            return "unavailable"
+        if isinstance(outcome, requests.exceptions.ChunkedEncodingError):
+            return "connection"  # cut while the body was read
+        if outcome is None or isinstance(outcome, BaseException) or self._bad_capture_reason(outcome):
+            return None
+        if outcome.status_code == 429:
+            return "throttled"
+        return "unavailable" if outcome.status_code >= 500 else None
 
     @staticmethod
     def _connection_failure(error) -> str:
@@ -1360,6 +1384,8 @@ class WaybackDownloader:
     WAYBACK_HOSTS = ("web.archive.org", "archive.org")
     # As many redirects as requests follows by default.
     MAX_REDIRECTS = 30
+    # How often a file whose body was cut off is asked for again.
+    BODY_RETRIES = 2
     # No single file is read past this size.
     MAX_BODY_BYTES = 512 * 1024 * 1024
 
@@ -1375,20 +1401,33 @@ class WaybackDownloader:
     def _wayback_get(self, url: str, **kwargs):
         """GET from the Wayback Machine, paced, with the body read under the
         size cap. Redirects are followed here, one by one, so that a URL on
-        another host is never asked: it raises _RejectedResponse instead."""
+        another host is never asked: it raises _RejectedResponse instead.
+
+        A body cut half-way is asked for again: the retries of the session end
+        once the headers have come."""
         self._pace()
-        for _ in range(self.MAX_REDIRECTS + 1):
+        redirects = cuts = 0
+        while redirects <= self.MAX_REDIRECTS:
             response = self.session.get(url, stream=True, allow_redirects=False, **kwargs)
             final = getattr(response, "url", None)
             if isinstance(final, str) and final:
                 self._require_wayback(final, response)
             target = self._redirect_target(response)
             if target is None:
-                self._read_body(response)
-                return response
+                try:
+                    self._read_body(response)
+                    return response
+                except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ConnectionError):
+                    response.close()
+                    cuts += 1
+                    if cuts > self.BODY_RETRIES:
+                        raise
+                    self._pace()
+                    continue
             self._require_wayback(target, response)
             self._drop_body(response)
             url = target
+            redirects += 1
             kwargs.pop("params", None)  # they belong to the first URL only
         raise requests.exceptions.TooManyRedirects(f"more than {self.MAX_REDIRECTS} redirects")
 
@@ -1674,15 +1713,23 @@ class WaybackDownloader:
         even before they're queued for download.
         """
         # Probe the absolute URLs the stylesheet names, before the rewrite
-        # turns them into local paths that no longer say which host they are on
+        # turns them into local paths that no longer say which host they are
+        # on. Only the @font-face rules: an .svg elsewhere is an image.
         font_extensions = (".woff", ".woff2", ".ttf", ".eot", ".otf", ".svg")
-        for font_url in self._extract_css_urls(css, base_url):
+        self._probe_refusal = None
+        probed = 0
+        rules = "\n".join(self._FONT_FACE_BLOCK.findall(self._strip_css_comments(css)))
+        for font_url in self._extract_css_urls(rules, base_url):
             if not font_url.lower().endswith(font_extensions):
                 continue
 
             # Skip if already known corrupted or already probed this run
             if font_url in self.corrupted_fonts or font_url in self._probed_fonts:
                 continue
+            # A run that has tried its MAX_FILES asks for nothing more.
+            if self.config.max_files and len(self.config.visited_urls) + probed >= self.config.max_files:
+                break
+            probed += 1
             self._probed_fonts.add(font_url)
 
             # Try to download and check if corrupted (with quick timeout).
@@ -1691,14 +1738,20 @@ class WaybackDownloader:
             try:
                 wayback_url = self._convert_to_wayback_url_with_timestamp(font_url)
                 response = self._wayback_get(wayback_url, timeout=5)
+                self._probe_refusal = self._refusal(response)
                 if response.status_code == 200 and not self._bad_capture_reason(response):
                     if self._is_corrupted_font(response.content, font_url):
                         self.corrupted_fonts.add(font_url)
                         print(f"         ⚠️  Detected corrupted font in CSS: {os.path.basename(font_url)}", flush=True)
-            except Exception:
+            except Exception as e:
                 # If we can't check, skip - it will be checked when actually downloaded
                 # Don't print errors here to avoid spam
-                pass
+                self._probe_refusal = self._refusal(e)
+            if self._probe_refusal:
+                # The other fonts would be refused too. They are queued, and
+                # download() stops the run if the refusals go on.
+                self._probed_fonts.discard(font_url)
+                break
 
         return css
 
@@ -1848,14 +1901,20 @@ class WaybackDownloader:
             print(f"Error minifying CSS: {e}")
             return content
 
+    @staticmethod
+    def _strip_css_comments(css: str) -> str:
+        """The CSS without its comments: a commented-out rule loads nothing.
+
+        CSS comments do not nest. Only the text up to the last "*/" is
+        searched: past it, every "/*" would be followed to the end of the
+        file in vain."""
+        closed = css.rfind("*/") + 2 if "*/" in css else 0
+        return re.sub(r"/\*.*?\*/", "", css[:closed], flags=re.DOTALL) + css[closed:]
+
     def _extract_css_urls(self, css: str, base_url: str) -> list[str]:
         """Extract URLs from CSS content."""
         urls: dict[str, None] = {}  # in order, each once
-        # A commented-out rule loads nothing; CSS comments do not nest. Only
-        # the text up to the last "*/" is searched: past it, every "/*" would
-        # be followed to the end of the file in vain.
-        closed = css.rfind("*/") + 2 if "*/" in css else 0
-        css = re.sub(r"/\*.*?\*/", "", css[:closed], flags=re.DOTALL) + css[closed:]
+        css = self._strip_css_comments(css)
 
         # Extract @import URLs
         import_pattern = r'@import\s+(?:url\()?["\']?((?:[^"\'()]|\([^"\'()]*\))+)["\']?\)?'
@@ -3385,7 +3444,8 @@ class WaybackDownloader:
         # Requests in a row that Wayback throttled or did not answer. Past
         # MAX_CONSECUTIVE_REFUSALS the run stops rather than hammer it, and
         # those URLs go back in the queue for the next run.
-        refused: list[tuple[str, str]] = []
+        # None stands for a refused font probe, which queued its URL already.
+        refused: list[tuple[str, str] | None] = []
         stop_reason = None
         max_files_note = None
         # The file being worked on, with the counts from before it, so an
@@ -3489,7 +3549,7 @@ class WaybackDownloader:
                                 f"(last: {refusal}); try again later"
                             )
                             # Refused is not missing: the next run retries them.
-                            for refused_url, refused_key in reversed(refused):
+                            for refused_url, refused_key in reversed([r for r in refused if r]):
                                 self.config.visited_urls.discard(refused_key)
                                 failed_urls.remove(refused_url)
                                 queue.appendleft(refused_url)
@@ -3690,6 +3750,8 @@ class WaybackDownloader:
                             # while the CSS still names the real URLs. This ensures we
                             # catch corrupted fonts even if they haven't been downloaded yet
                             css = self._check_and_remove_corrupted_fonts_in_css(css, url)
+                            if self._probe_refusal:
+                                refused.append(None)
 
                             # Rewrite URLs in CSS to relative paths. A stylesheet's
                             # url() references resolve against the stylesheet's own
