@@ -263,7 +263,7 @@ def test_a_checked_stylesheet_is_checked_only_from_its_own_host(out):
     Crawl({**site, A + "/x.css": "a:after{content:'д'}".encode("koi8-r")}, out / "saved")
     link = BeautifulSoup((out / "saved/index.html").read_text(), "lxml").link
     assert not {"integrity", "crossorigin"} & set(link.attrs) and link["charset"] == "utf-8"
-    assert "д" in (out / "saved/a.test/x.css").read_text()
+    assert "д" in (out / "saved/a.test/x.css").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
