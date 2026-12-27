@@ -117,7 +117,7 @@ class TestLiveCdn:
     def test_live_cdn_is_not_paced(self, dl, monkeypatch):
         dl.config.request_delay = 5
         sleeps = []
-        monkeypatch.setattr(time, "sleep", sleeps.append)
+        monkeypatch.setattr("wayback_archive.base._sleep", sleeps.append)
         dl.session.get = _Recorder(lambda url, kw: _Response(200, b"x", url=url))
         assert dl._fetch_from_live_cdn("https://code.jquery.com/jquery.min.js") == b"x"
         assert sleeps == []
@@ -141,42 +141,24 @@ class TestStaysOnWayback:
 
 
 class TestPacing:
-    def test_no_delay_by_default(self, dl, monkeypatch):
+    def test_zero_switches_off_replay_delay(self, dl, monkeypatch):
+        dl.config.request_delay = 0
         sleeps = []
-        monkeypatch.setattr(time, "sleep", sleeps.append)
-        dl.session.get = _Recorder(lambda url, kw: _Response(404))
+        monkeypatch.setattr("wayback_archive.base._sleep", sleeps.append)
+        dl.session.get = _Recorder(lambda url, kw: _Response(404, headers=ARCHIVED))
         dl.download_file("http://example.com/gone.png")
         assert sleeps == []
 
     def test_each_wayback_request_waits_the_delay_with_jitter(self, dl, monkeypatch):
         dl.config.request_delay = 2.0
         sleeps = []
-        monkeypatch.setattr(time, "sleep", sleeps.append)
-        dl.session.get = _Recorder(lambda url, kw: _Response(404))
+        monkeypatch.setattr("wayback_archive.base._sleep", sleeps.append)
+        dl.session.get = _Recorder(lambda url, kw: _Response(404, headers=ARCHIVED))
         dl.download_file("http://example.com/gone.png")
         assert len(dl.session.get.calls) > 1
         assert len(sleeps) == len(dl.session.get.calls)
         assert all(1.6 <= s <= 2.4 for s in sleeps)
         assert len(set(sleeps)) > 1
-
-
-class TestTimestampFallback:
-    def test_a_bad_variant_is_skipped_for_the_next(self, dl):
-        variants = iter([_Response(200, CHALLENGE), _Response(200, b"GOOD")])
-        dl.session.get = _Recorder(lambda url, kw: _Response(404) if f"/{TS}" in url else next(variants))
-        assert dl.download_file("http://example.com/logo.png") == b"GOOD"
-
-    def test_an_archived_error_variant_is_never_content(self, dl):
-        dl.session.get = _Recorder(
-            lambda url, kw: _Response(404) if f"/{TS}" in url else _Response(200, CHALLENGE, headers=ARCHIVED)
-        )
-        assert dl.download_file("http://example.com/logo.png") is None
-
-    def test_a_429_stops_the_variant_search(self, dl):
-        dl.session.get = _Recorder(lambda url, kw: _Response(404) if f"/{TS}" in url else _Response(429))
-        assert dl.download_file("http://example.com/logo.png") is None
-        assert len(dl.session.get.calls) == 2
-        assert dl._last_failure == "throttled"
 
 
 class TestUnavailable:
@@ -384,7 +366,7 @@ class TestFontProbeStaysOnWayback:
 
     def test_the_probe_is_paced(self, dl, monkeypatch):
         sleeps = []
-        monkeypatch.setattr(time, "sleep", sleeps.append)
+        monkeypatch.setattr("wayback_archive.base._sleep", sleeps.append)
         dl.config.request_delay = 1.0
         self._probe(dl, lambda url: _Response(200, b"wOF2", url=url))
         assert len(sleeps) == 1
@@ -406,3 +388,17 @@ def test_a_failed_download_forgets_the_previous_final_url(dl):
 
 def test_svg_logs_as_an_image(dl):
     assert dl._get_file_type_from_url("http://example.com/a.svg") == "Image"
+
+
+@pytest.mark.parametrize("path", ["/web/web.php", "/web/", "/web/images/logo.png", "/web/2020", "/web/x/1/"])
+def test_a_page_of_the_archives_own_site_comes_from_the_archive(dl, path):
+    url = "http://archive.org" + path
+    wayback = dl._convert_to_wayback_url_with_timestamp(url)
+    assert wayback.startswith(f"https://web.archive.org/web/{TS}") and wayback.endswith("/" + url)
+
+
+@pytest.mark.parametrize("path", ["/web/2020/http://a.test/", "/web/20200101000000im_/http://a.test/b.png"])
+def test_a_capture_address_stays(dl, path):
+    assert (
+        dl._convert_to_wayback_url_with_timestamp("https://web.archive.org" + path) == "https://web.archive.org" + path
+    )

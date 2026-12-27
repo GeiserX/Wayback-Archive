@@ -43,9 +43,11 @@ def _then(first, later):
     return lambda url: first(url) if f"/web/{TS}" in url else later(url)
 
 
-def _bad_capture(replacement, cdx=lambda url: _response(url, 200, json.dumps([["timestamp"], ["2019"]]).encode())):
-    archived_403 = _then(lambda url: _response(url, 403, b"x", **{"memento-datetime": "x"}), replacement)
-    return lambda url: cdx(url) if "/cdx/" in url else archived_403(url)
+def _bad_capture(
+    replacement, cdx=lambda url: _response(url, 200, json.dumps([["timestamp"], ["2019"]]).encode()), status=403
+):
+    archived = _then(lambda url: _response(url, status, b"x", **{"memento-datetime": "x"}), replacement)
+    return lambda url: cdx(url) if "/cdx/" in url else archived(url)
 
 
 def _run(out, answer, pages=None, **options):
@@ -67,7 +69,9 @@ def _run(out, answer, pages=None, **options):
     except RuntimeError as e:
         error = str(e)
     state = out / dl.STATE_FILE
-    return error, asked, json.loads(state.read_text()) if state.exists() else None
+    progress = json.loads(state.read_text()) if state.exists() else None
+    # A finished copy has a record too, but nothing to go on from.
+    return error, asked, None if progress and progress["complete"] else progress
 
 
 REFUSALS = {
@@ -76,10 +80,10 @@ REFUSALS = {
     "no connection": _down,
     "a body cut off every time": _cut,
     "a timeout": lambda url: (_ for _ in ()).throw(X.ReadTimeout("slow")),
-    "404, then throttled": _then(_status(404), _status(429)),
-    "404, then unavailable": _then(_status(404), _status(503)),
-    "404, then no connection": _then(_status(404), _down),
-    "404, then cut off": _then(_status(404), _cut),
+    "404, then throttled": _bad_capture(_status(429), status=404),
+    "404, then unavailable": _bad_capture(_status(503), status=404),
+    "404, then no connection": _bad_capture(_down, status=404),
+    "404, then cut off": _bad_capture(_cut, status=404),
     "replacement throttled": _bad_capture(_status(429)),
     "replacement unavailable": _bad_capture(_status(502)),
     "replacement without connection": _bad_capture(_down),
@@ -90,7 +94,7 @@ class TestEveryRefusalCounts:
     @pytest.mark.parametrize("answer", REFUSALS.values(), ids=REFUSALS.keys())
     def test_five_in_a_row_stop_the_run_and_are_asked_again(self, tmp_path, answer):
         error, asked, state = _run(tmp_path, answer)
-        assert error and "refused 5 requests in a row" in error
+        assert error and "5 " in error and " in a row" in error
         assert len({url.rsplit("/", 1)[-1] for url in asked if "/i" in url}) == 5
         # At the back: a file that is damaged for good must not block the rest.
         assert state["queue"] == [f"http://example.com/i{n}.png" for n in [*range(5, 30), *range(5)]]
@@ -124,13 +128,17 @@ class TestEveryRefusalCounts:
             )
 
         error, _, state = _run(tmp_path / "two", answer)
-        assert error is None and state is None
+        assert error is None
+        # The refused ones, and those for which nobody knows yet if the archive has a good capture.
+        assert sorted(state["queue"]) == [f"http://example.com/i{n}.png" for n in range(5)]
         assert len(list((tmp_path / "two").glob("*.png"))) == 25
 
     MISSING = {
         "404 everywhere": _status(404),
         "archived 503": lambda url: _response(url, 503, b"x", **ARCHIVED),
-        "404, then an archived 503": _then(_status(404), lambda url: _response(url, 503, b"x", **ARCHIVED)),
+        "404, then an archived 503": _then(
+            lambda url: _response(url, 404, b"x", **ARCHIVED), lambda url: _response(url, 503, b"x", **ARCHIVED)
+        ),
         "archived 429": lambda url: _response(url, 429, b"x", **ARCHIVED),
         "a broken encoding": lambda url: (_ for _ in ()).throw(X.ContentDecodingError("bad gzip")),
     }
@@ -141,37 +149,6 @@ class TestEveryRefusalCounts:
         error, asked, state = _run(tmp_path, no_better)
         assert error is None and state is None
         assert len({url.rsplit("/", 1)[-1] for url in asked if "/i" in url}) == 30
-
-
-class TestFallbackCaptures:
-    """After a 404 up to three other timestamps are asked for."""
-
-    @pytest.mark.parametrize(
-        "answers, body, asked, failure",
-        [
-            ([_cut, _status(200)], b"PNG", 2, None),
-            ([_status(503), _status(404), _status(200)], b"PNG", 3, None),
-            ([_down, _status(503), _status(200)], None, 2, "unavailable"),
-            ([_status(429), _status(200)], None, 1, "throttled"),
-            ([_status(404), _cut, _status(404)], None, 3, "connection"),
-        ],
-        ids=["damaged, good", "refused, missing, good", "refused twice", "throttled", "one refused"],
-    )
-    def test_one_damaged_capture_does_not_hide_a_good_one(self, tmp_path, answers, body, asked, failure):
-        dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path)))
-        later = []
-
-        def get(url, **kwargs):
-            if f"/web/{TS}" in url:
-                return _response(url, 404)
-            later.append(url)
-            response = answers[len(later) - 1](url)
-            response._content = b"PNG" if response.status_code == 200 else b""
-            return response
-
-        dl.session.get = get
-        assert dl.download_file("http://example.com/a.png") == body
-        assert len(later) == asked and dl._last_failure == failure
 
 
 def _stylesheet(fonts):
@@ -188,7 +165,7 @@ class TestFontProbes:
     def test_refused_probes_count_toward_the_stop(self, tmp_path, fonts, answer):
         """40 fonts meant 40 refused probes before the first one counted."""
         error, asked, state = _run(tmp_path, answer, _stylesheet(fonts))
-        assert error and "refused 5 requests in a row" in error
+        assert error and "5 " in error and " in a row" in error
         assert len([url for url in asked if ".woff" in url]) == 5
         assert state["queue"] == [f"http://example.com/f{n}.woff" for n in [*range(4, fonts), *range(4)]]
 
@@ -196,7 +173,9 @@ class TestFontProbes:
         dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path)))
         asked = []
         dl.session.get = lambda url, **kwargs: asked.append(url) or _response(url, 503, b"x", **ARCHIVED)
-        dl._check_and_remove_corrupted_fonts_in_css(_stylesheet(3)["http://example.com/s.css"].decode(), START)
+        dl._check_and_remove_corrupted_fonts_in_css(
+            _stylesheet(3)["http://example.com/s.css"].decode(), "http://example.com/"
+        )
         assert len(asked) == 3 and dl._probe_refusal is None
 
     def test_a_refused_font_is_probed_for_one_stylesheet_only(self, tmp_path):
@@ -216,7 +195,7 @@ class TestFontProbes:
         dl = WaybackDownloader(Config(wayback_url=START, output_dir=str(tmp_path), max_files=max_files))
         asked = []
         dl.session.get = lambda url, **kwargs: asked.append(url.rsplit("/", 1)[-1]) or _response(url, 200, b"wOFF")
-        dl._check_and_remove_corrupted_fonts_in_css(css, START)
+        dl._check_and_remove_corrupted_fonts_in_css(css, "http://example.com/")
         assert asked == [f"f{n}.woff" for n in range(probed)]
 
     def test_nothing_is_probed_once_max_files_is_reached(self, tmp_path):
@@ -271,8 +250,7 @@ class TestCutBodies:
         dl, server = cutting
         server.status = 404
         assert dl.download_file("http://example.com/a.png") is None
-        # The capture and three other timestamps, once each.
-        assert server.hits == 4 and dl._last_failure is None
+        assert server.hits == 1 and dl._last_failure is None
 
     def test_another_cut_error_page_is_asked_for_once(self, cutting):
         dl, server = cutting

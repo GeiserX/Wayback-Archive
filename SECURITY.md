@@ -14,8 +14,8 @@ release, and the advisory is published once that release is on PyPI.
 
 ## Supported versions
 
-Only the latest minor release gets security fixes. Today that is 1.6.x, from
-1.6.1 on. Earlier versions have the holes listed in the
+Only the [latest release](https://github.com/GeiserX/Wayback-Archive/releases/latest)
+gets security fixes. Versions before 1.6.1 have the holes listed in the
 [changelog](CHANGELOG.md), so upgrade.
 
 ## What counts as a security issue

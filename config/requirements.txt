@@ -1,6 +1,7 @@
 # CI tests these minimum versions on Python 3.10 each week.
 # A fresh install can use newer versions. Review the minimums by hand.
 requests>=2.33.0
+idna>=3.22
 beautifulsoup4>=4.12.3
 minify-html>=0.15.0
 rcssmin>=1.1.0

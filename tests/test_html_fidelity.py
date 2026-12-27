@@ -178,7 +178,7 @@ class TestCatchAllAttributePasses:
                 "</head><body></body></html>"
             ),
         )
-        assert soup.meta["content"] == "0; url=new-page.html"
+        assert soup.find("meta", content=True)["content"] == "0; url=new-page.html"
         assert "https://site.com/new-page" in links
 
     def test_every_locally_rewritten_resource_is_queued(self):
@@ -205,7 +205,7 @@ class TestCatchAllAttributePasses:
     def test_extensionless_poster_is_fetched_as_an_image(self):
         dl = _make_dl()
         _process(dl, f'<html><body><video poster="{W}im_/https://site.com/media/poster"></video></body></html>')
-        assert "im_/" in dl._convert_to_wayback_url("https://site.com/media/poster")
+        assert "im_/" in dl._convert_to_wayback_url_with_timestamp("https://site.com/media/poster")
 
 
 class TestSrcset:
@@ -298,7 +298,7 @@ class TestAnchors:
                 f'<map><area href="{W}/https://site.com/about#team"></map></body></html>'
             ),
         )
-        assert soup.meta["content"] == "0; url=next.html#a"
+        assert soup.find("meta", content=True)["content"] == "0; url=next.html#a"
         assert soup.area["href"] == "about.html#team"
         assert "https://site.com/next.html" in links
 
@@ -316,7 +316,7 @@ class TestAnchors:
         assert anchors[0]["onclick"] == "openMenu()"
         assert anchors[0].find("span", class_="icon") is not None
 
-    def test_flattened_external_link_keeps_its_children(self):
+    def test_disabled_external_link_keeps_its_children(self):
         dl = _make_dl()
         soup, links = _process(
             dl,
@@ -325,7 +325,7 @@ class TestAnchors:
                 f'<a href="{W}/https://x.org/"><strong>Bold</strong> text</a></body></html>'
             ),
         )
-        assert soup.find("a") is None
+        assert len(soup.find_all("a")) == 2 and not soup.find("a", href=True)
         assert soup.img["src"] == "logo-partner.png"
         assert "https://site.com/logo-partner.png" in links
         assert "<strong>Bold</strong> text" in str(soup)
@@ -343,7 +343,7 @@ class TestLinksInsideLinks:
     def test_an_internal_link_in_a_dropped_container_is_followed(self, container):
         html = f"<a href='http://other.example/' {container}><p><a href='/y'>y</a></p></a>"
         soup, links = _process(_make_dl(), html)
-        assert [a["href"] for a in soup.find_all("a")] == ["y.html"]
+        assert [a["href"] for a in soup.find_all("a", href=True)] == ["y.html"]
         assert links == ["https://site.com/y"]
 
     def test_a_link_inside_a_deleted_link_goes_with_it(self):
@@ -425,10 +425,7 @@ class TestBaseHref:
             page="https://site.com/blog/post",
         )
         assert soup.base is None
-        assert (
-            soup.find("a", string="c") is None
-            or soup.find("a", string="c")["href"] == "https://shop.other.com/x/cart.html"
-        )
+        assert not soup.find("a", string="c").has_attr("href")
         assert soup.img["src"] == "https://shop.other.com/x/logo.png"
         posters = [v["poster"] for v in soup.find_all("video")]
         assert posters == ["https://shop.other.com/x/p.jpg", "../p2.jpg"]
@@ -557,11 +554,11 @@ class TestUrlsWithParentheses:
 
     def test_css_references_keep_parentheses(self):
         dl = _make_dl()
-        dl._current_page_url = "https://site.com/css/style.css"
         css = f"a{{background:url({W}im_/https://site.com/img/photo_(1).jpg)}}"
         assert dl._extract_css_urls(css, "https://site.com/css/style.css") == ["https://site.com/img/photo_(1).jpg"]
         assert (
-            dl._rewrite_css_urls(css, "https://site.com/css/style.css") == "a{background:url(../img/photo_%281%29.jpg)}"
+            dl._rewrite_css_urls(css, "https://site.com/css/style.css", "https://site.com/css/style.css")
+            == "a{background:url(../img/photo_%281%29.jpg)}"
         )
 
 
@@ -572,19 +569,18 @@ class TestGoogleFontsInsideStylesheets:
         import re
 
         dl = _make_dl()
-        dl._current_page_url = "https://site.com/css/style.css"
         css = (
             f"@import url({W}cs_/https://fonts.googleapis.com/css?family=Open+Sans:400,700); "
             '@import url("https://fonts.googleapis.com/css?family=Lato"); '
             '@import "https://fonts.googleapis.com/css2?family=Roboto"; '
             "a{src:url(https://fonts.gstatic.com/s/x/v1/a.woff2)}"
         )
-        out = dl._rewrite_css_urls(css, "https://site.com/css/style.css")
+        out = dl._rewrite_css_urls(css, "https://site.com/css/style.css", "https://site.com/css/style.css")
         assert "css.css" not in out
         imports = re.findall(r"\.\./fonts\.googleapis\.com/css-[0-9a-f]{8}\.css", out)
         assert len(imports) == 3 and len(set(imports)) == 3
         for url in dl._extract_css_urls(css, "https://site.com/css/style.css")[:3]:
-            assert dl._make_relative_path(url, "stylesheet") in imports
+            assert dl._get_relative_link_path(url, "stylesheet", "https://site.com/css/style.css") in imports
         assert "url(../fonts.gstatic.com/s/x/v1/a.woff2)" in out
 
 

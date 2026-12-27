@@ -6,6 +6,86 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Before you upgrade from 1.6
+
+- **Use a new folder for each new copy.** Many files have a new name in the copy, so a new run does not fit into an old copy. The names are listed under Changed.
+- **A folder that already holds files stops the command with status 2.** The tool now writes only into an empty folder, or into one that its progress file knows. 1.6.1 and older deleted that file at the end. So a finished copy of theirs stops the command too. Choose a new folder with `-o`, or use `--fresh` to write into the old one. This includes the default folder `./output`.
+- **Finished copies of 1.6.1 can stay.** They open as before. Make a copy again if it has garbled text, pages without styles or missing forum topics, which are fixed now. You can also keep a copy made with 1.6.0 or older, after the check in the Security section of 1.6.1.
+- **Unfinished copies cannot be continued.** The command stops with status 2 and leaves the old copy as it is. You can finish a run of 1.6.1 before you upgrade. Do not finish a run of 1.6.0 or older: start again in a new folder.
+- **Repeating the command of a finished copy does nothing now.** It used to download everything again. A scheduled job that relies on that needs `--fresh`, or a new folder each time.
+- **Seven more variables count, from the environment and from `.env`:** `TIMESTAMP`, `EXCLUDE`, `FRESH`, `QUIET`, `SINGLE_PAGE`, `STAY_IN_PATH` and `EXTERNAL_ASSETS`. Look if you set one of them for another program. The run names the variables that it uses.
+- **A bad start address ends with status 2 instead of 1.** See [Exit status](https://geiserx.github.io/Wayback-Archive/usage/#exit-status).
+- **Other options stop an unfinished copy.** A run with other options than the first one used to go on, and the copy got a mix of both. Now the command stops with status 2 and names the options to set.
+- **The summary has new lines.** Change scripts that read `Download Complete!`, `Files successfully downloaded` or `Files skipped`. In Python, use the result of `download()` instead.
+- **A copy takes longer and is larger,** because the tool waits 0.5 seconds between requests and saves files of other hosts. `REQUEST_DELAY` and `EXTERNAL_ASSETS` change that.
+
+### Added
+
+- **Start with the address of the site.** `wayback-archive example.com` takes the newest good capture. `--timestamp 201508` takes the one closest to August 1, 2015. Pasted Wayback addresses work as before.
+- **Styles, images and fonts that pages load from other hosts are saved**, in a folder named after the host. They come from the Wayback Machine. Only a file on Google Fonts, `code.jquery.com` or the Squarespace CDN that the archive does not have comes from the live host. Any other missing file keeps its original address. Scripts, frames and pages of other hosts stay online, except the scripts of the Squarespace CDN. These files count toward `--max-files`. Turn it off with `--no-external-assets`. Then Google Fonts and Squarespace files are not saved either, and a missing jQuery of the site is not replaced from `code.jquery.com`.
+- `--single-page` saves one page with its files, frames and media. `--stay-in-path` follows only the pages in the start folder and its subfolders. `--exclude REGEX` skips the addresses that match.
+- `--fresh` downloads everything again. `--quiet` prints only warnings, errors and the summary.
+- **The summary says what you have.** Its title says if files failed, are incomplete or wait. It has the capture date, the range of dates of the files, how many pages and other files were saved, and their size. It says what waits for the next run, and names the sites whose scripts and frames need the Internet. It also says when the start page is empty, and what to do then. Its last line names the file to open. Each failed file has its reason. If more than 50 fail, the full list is in `.wayback-archive-failed.txt`.
+- `wayback_archive.download()` returns a `DownloadResult` with `downloaded`, `failed`, `waiting`, `timestamp` and `start_page`.
+- The command suggests the right name for a mistyped option, and warns about a name in `.env` that looks like a setting. A line of `.env` that cannot be read stops it, with the number of the line.
+- A run prints the elapsed time and the speed between files, and says why and how long it waits.
+- After a stop, the advice names what to type: without `--fresh`, with `--no-fresh`, or where `MAX_FILES` is set.
+
+### Changed
+
+- **New file names.** Links in pages and stylesheets follow them.
+  - An address without a known file type gets one. A page gets `.html`: `/release/2.0` is `release/2.0.html`, `/old.php3` is `old.php3.html`, and a wiki page about a file is `wiki/File_Cat.jpg.html`. A stylesheet gets `.css`, and a picture gets its own type: `/logo` is `logo.png`.
+  - Two addresses with the same name get two files. The first keeps the name and the other gets `~` and 8 characters: `/story` is `story.html`, and a separate `/story.html` is `story~<hash>.html`. The same holds for names that differ only in letter case, or in the way an accent is written, which are one file on most macOS and Windows disks.
+  - A name that starts with a dot gets `_` before it: `.a.png` is `_.a.png`. The dot used to be replaced.
+  - The session numbers of phpBB (`sid`) are ignored, so each file is saved once.
+  - The list of known file types is part of the tool, so the names are the same on every machine.
+- **A missing or broken file is looked up once in the index of the Wayback Machine.** Three guessed dates used to be tried. The nearest good capture is found even when it is years away, and the run says from which day it is. For files of other hosts the limit is 25 lookups in a run. Files on Google Fonts and `code.jquery.com` are not looked up.
+- The live copy of a file on Google Fonts, `code.jquery.com` or the Squarespace CDN is used only when the archive answered that it has none. If the archive is busy, or its index does not answer, the file waits for the next run. When the version of jQuery that an address names is not on `code.jquery.com` and 3.7.1 is saved in its place, the run says so, also with `--quiet`.
+- Stylesheets, scripts and images are fetched before more pages. A short run with `--max-files` saves fewer pages, with their styles.
+- `REQUEST_DELAY` is 0.5 seconds by default, applies between redirects too, and is at most 3600. The client identifies itself by name, version and project address. A 429 without a usable `Retry-After` pauses requests for 60 seconds. `Retry-After` counts on a 503 too, up to 120 seconds. A connection that cannot be opened is tried three times more.
+- A resumed run downloads files that you deleted, and every file that the archive refused. A missing start page comes first, and without it the copy is not complete and the run ends with status 1. It accepts another way of writing the start address, such as `https://example.com/` for `example.com`. If an option that shapes the copy differs, it stops and names it.
+- Only one run at a time can use a folder. Windows and some network disks have no lock for that: there, take care of it yourself.
+- A removed link to another site keeps its element and its look, and loses only its address. Links on image maps (`<area>`) follow the same options.
+- A script of the site that also reports to Google Analytics stays and works. Only a script that loads or sets up a tracker is removed.
+- The Python function `download()` uses `OUTPUT_DIR` when you leave out the output folder. Pass `"./output"` to keep the old location. A `~` at the start of the path means your home folder.
+- `idna` 3.22 or newer is now a direct requirement.
+
+### Fixed
+
+Copies that open and read correctly:
+
+- **A copy works when you open it from disk.** Browsers refuse `crossorigin` files there, so many pages had no styles or scripts. `crossorigin`, `integrity`, an old `charset` and a content security policy are removed where they block a saved file.
+- **Pages in old Chinese, Japanese, Korean, Thai, Turkish and Hebrew charsets are readable.** One unusual character could turn a whole page into garbled text.
+- **Different pages no longer share one file.** Pages that differ only in `t`, `v`, `r`, `h` or another short key, or after a `;`, are separate. A forum with `viewtopic.php?t=12` lost all topics but one. Each size of a Squarespace photo and each Google icon font is a file of its own.
+- The links of a page that redirects are read from the address it redirects to. `/docs` that answers as `/docs/` lost every page below it.
+- Links to a section of a page work with `www.`, an index page or a base address. The `name` or `id` of a removed link stays, so links that jump to it work.
+- Saved scripts and stylesheets no longer hold code of the Wayback Machine, and no longer ask it for files.
+- Pages no longer stop with a script error because a tracker was removed. Tracking pixels and frames, Quantcast, StatCounter and the old `urchin.js` are removed too.
+- A page keeps the styling of its body when its head ends early.
+- Pictures that wait for a script to show them are shown without it. Before, they stayed blank offline when that script came from another site.
+- Links that are no web address, such as `te:`, keep the address that the site wrote.
+
+Files that are found:
+
+- Images, media, image maps, Flash films, SVG symbols, lazy-loaded images and fonts with a relative address are saved and linked. So are the images of rollover menus and slide shows. What a script loads by a plain address is saved too, but the address in the script stays as the site wrote it.
+- Addresses with a backslash, a line break, spaces, brackets or accented letters are read as a browser reads them, in pages and in stylesheets. One malformed link no longer makes the whole page fail.
+- A page is recognised by its content. A PDF, an icon, a feed or JSON at an address without a file type is saved as it is.
+- A web font is requested once, and only if the copy uses it. A font recovered from another date keeps its place in the stylesheet.
+- A plugin such as `chosen.jquery.min.js` is no longer replaced with a second copy of jQuery. A page's own copy of jQuery, for when the remote one fails, is saved.
+- The links of social icons made with WordPress blocks, Elementor or Squarespace are kept.
+- An empty file counts as saved. A compressed file that ends early is asked for twice more, and then kept as far as it goes and listed in the summary.
+
+Runs that end well:
+
+- Ctrl-C no longer loses the file in progress. SIGTERM saves the progress too, and ends with status 143. Both print the summary, or one line if nothing was saved yet.
+- The next run asks again for files that the archive refused. A streak shorter than five could leave them out for good.
+- A full or read-only disk stops the run with status 1 and keeps the last progress. A closed pipe or an output folder that cannot be opened no longer prints a traceback.
+- When the archive gives no answer, the error says why: too many requests, unavailable, no answer in time, an answer that was cut off, no connection, or no access to the site. It also says if trying again helps.
+- Captures that redirect in a circle are noticed at the first address that comes again, where 31 requests used to follow. If the start page is one, the error says so. An address that the archive never captured is not looked up.
+- `--minify-js`, `--minify-css` and `--optimize-images` damage fewer files. They leave a script with a regular expression after `=>` alone, keep the spaces in the file names of a stylesheet, and keep an image that could look different. `--minify-js` can still damage a `//` inside nested template literals: leave it off for such a site. `--optimize-html` no longer ends the run on a page of thousands of nested tags.
+- Output works with a limited character set such as Windows cp1252.
+- Very long addresses, unusual scripts and fonts of some MB inside a stylesheet no longer hold up a run or fill the memory.
+
 ## [1.6.1] - 2026-12-27
 
 ### Security

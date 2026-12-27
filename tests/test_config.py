@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+from wayback_archive.cli import build_parser
 from wayback_archive.config import Config
 
 
@@ -113,7 +114,7 @@ class TestStrictValues:
         assert Config().output_dir == "./output"
         assert Config(output_dir="").output_dir == "./output"
 
-    @pytest.mark.parametrize("value, expected", [("", 0.0), ("0", 0.0), ("1.5", 1.5)])
+    @pytest.mark.parametrize("value, expected", [("", 0.5), ("0", 0.0), ("1.5", 1.5)])
     def test_request_delay(self, monkeypatch, value, expected):
         monkeypatch.setenv("REQUEST_DELAY", value)
         config = Config()
@@ -124,11 +125,11 @@ class TestStrictValues:
     def test_bad_request_delay(self, monkeypatch, value):
         monkeypatch.setenv("REQUEST_DELAY", value)
         config = Config()
-        assert config.request_delay == 0.0
+        assert config.request_delay == 0.5
         assert any("REQUEST_DELAY" in error for error in config.errors)
 
-    def test_request_delay_defaults_to_zero(self):
-        assert Config().request_delay == 0.0
+    def test_request_delay_defaults_to_half_a_second(self):
+        assert Config().request_delay == 0.5
 
 
 class TestWww:
@@ -173,6 +174,17 @@ class TestOverrides:
     def test_env_vars_lists_every_option(self):
         assert set(Config.ENV_VARS) == {env for _, env, _ in Config.BOOL_OPTIONS + Config.VALUE_OPTIONS}
         assert {"WAYBACK_URL", "OUTPUT_DIR", "MAX_FILES", "REQUEST_DELAY", "MAKE_WWW"} <= set(Config.ENV_VARS)
+
+    def test_a_default_is_declared_once(self, monkeypatch):
+        """The table is what an option left out gets, and what --help says."""
+        changed = {"output_dir": "./copy", "max_files": 7, "request_delay": 1.5}
+        table = tuple((name, env, changed.get(name, default)) for name, env, default in Config.VALUE_OPTIONS)
+        monkeypatch.setattr(Config, "VALUE_OPTIONS", table)
+        config = Config()
+        assert {name: getattr(config, name) for name in changed} == changed
+        text = " ".join(build_parser().format_help().split())
+        for option in ("OUTPUT_DIR, default: ./copy", "MAX_FILES, default: 7", "REQUEST_DELAY, default: 1.5"):
+            assert f"(env {option})" in text
 
 
 class TestCleanEnvironment:

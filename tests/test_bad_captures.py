@@ -14,6 +14,7 @@ import threading
 import pytest
 import requests
 
+from tests.fake_archive import saved
 from wayback_archive import cli
 from wayback_archive.config import Config
 from wayback_archive.downloader import WaybackDownloader
@@ -70,7 +71,7 @@ class TestInterrupt:
 
     def test_ctrl_c_during_the_404_search_is_not_swallowed(self):
         dl = _make_downloader()
-        answers = iter([_Response(404), _Response(404)])
+        answers = iter([_Response(404, headers=ARCHIVED)])
 
         def handler(url, kwargs):
             try:
@@ -81,12 +82,11 @@ class TestInterrupt:
         dl.session.get = _Recorder(handler)
         with pytest.raises(KeyboardInterrupt):
             dl.download_file("http://example.com/logo.png")
-        assert len(dl.session.get.calls) == 3
+        assert len(dl.session.get.calls) == 2
 
 
 class TestMissingUrl:
-    """Wayback already snaps any timestamp to the nearest capture, so a 404
-    is worth at most three distinct probes, not thirteen overlapping ones."""
+    """Wayback already snaps any timestamp to the nearest capture: other dates are no use."""
 
     def test_missing_asset_costs_at_most_four_requests_all_distinct(self):
         dl = _make_downloader()
@@ -103,17 +103,6 @@ class TestMissingUrl:
         urls = [url for url, _ in dl.session.get.calls]
         assert len(urls) <= 5
         assert len(set(urls)) == len(urls)
-
-    def test_a_probe_that_lands_on_a_good_capture_is_used(self):
-        dl = _make_downloader()
-
-        def handler(url, kwargs):
-            if f"/{TS}" in url:
-                return _Response(404)
-            return _Response(200, b"PNGDATA")
-
-        dl.session.get = _Recorder(handler)
-        assert dl.download_file("http://example.com/logo.png") == b"PNGDATA"
 
 
 CDX = "https://web.archive.org/cdx/search/cdx"
@@ -367,13 +356,13 @@ class TestExitStatus:
         assert code == 0
         assert (tmp_path / "out" / "index.html").exists()
 
-    @pytest.mark.parametrize("url", ["not-a-url", "https://example.com/"])
+    @pytest.mark.parametrize("url", ["not-a-url", "https://web.archive.org/web/bad/example.com/"])
     def test_malformed_wayback_url_is_one_line_not_a_traceback(self, monkeypatch, tmp_path, capsys, url):
         code, recorder = _run_cli(monkeypatch, tmp_path, lambda u, kwargs: _Response(200, GOOD_PAGE), url)
         err = capsys.readouterr().err
-        assert code == 1
+        assert code == 2
         assert err.startswith("Error: WAYBACK_URL") and err.count("\n") == 1
-        assert "https://web.archive.org/web/<timestamp>/<url>" in err
+        assert "https://web.archive.org/web/2005/http://example.com/" in err
         assert recorder.calls == []
 
 
@@ -468,7 +457,7 @@ class TestThrottling:
             raise requests.exceptions.ConnectionError("reset")
 
         dl.session.get = _Recorder(handler)
-        with pytest.raises(RuntimeError, match="refused 5 requests in a row"):
+        with pytest.raises(RuntimeError, match="(refused 5 requests|failed 5 times) in a row"):
             dl.download()
         pages = {url.rsplit("/", 1)[-1] for url, _ in dl.session.get.calls if "/p" in url}
         assert len(pages) == 5
@@ -477,7 +466,7 @@ class TestThrottling:
         assert (tmp_path / "out" / "index.html").exists()
 
     def test_files_saved_from_the_cdn_are_not_refusals(self, tmp_path):
-        """Wayback does not answer, but every file comes from its CDN."""
+        """Wayback has none of them, and every file comes from its CDN."""
         links = "".join(
             f'<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=F{n}">' for n in range(8)
         )
@@ -489,14 +478,13 @@ class TestThrottling:
                 return _Response(200, start)
             if url.startswith("https://fonts.googleapis.com/"):
                 return _Response(200, b"body{color:red}", url=url)
-            raise requests.exceptions.ConnectTimeout("no answer")
+            return _Response(404)
 
         dl.session.get = _Recorder(handler)
         dl.download()
         live = [url for url, _ in dl.session.get.calls if url.startswith("https://fonts.googleapis.com/")]
         assert len(live) == 8
-        saved = [p for p in (tmp_path / "out").rglob("*") if p.is_file() and p.name != "index.html"]
-        assert len(saved) == 8
+        assert len(saved(tmp_path / "out")) == 1 + 8
 
     def test_a_success_resets_the_count(self, tmp_path):
         """Four refusals, a success, four more: the run goes on to the end."""
@@ -689,7 +677,7 @@ class TestCdxOutageIsNotReportedAsNoCapture:
         )
         assert dl.download_file("https://example.com/") is None
         out = capsys.readouterr().out
-        assert "CDX index did not answer" in out
+        assert "No other capture could be looked up: the Wayback Machine is unavailable" in out
         assert "No good capture found" not in out
 
     def test_empty_answer_says_no_good_capture(self, capsys):
@@ -700,7 +688,7 @@ class TestCdxOutageIsNotReportedAsNoCapture:
         assert dl.download_file("https://example.com/") is None
         out = capsys.readouterr().out
         assert "No good capture found" in out
-        assert "CDX index did not answer" not in out
+        assert "could be looked up" not in out
 
 
 class TestUnreadableRetryAfter:

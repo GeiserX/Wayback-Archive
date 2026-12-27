@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
+from tests.fake_archive import saved
 from wayback_archive.config import Config
 from wayback_archive.downloader import WaybackDownloader
 
@@ -60,9 +61,9 @@ class TestParseWaybackUrl:
 
     def test_invalid_url_raises(self):
         """Invalid Wayback URL format raises ValueError."""
-        os.environ["WAYBACK_URL"] = "http://not-wayback.com/page"
+        os.environ["WAYBACK_URL"] = "ftp://not-wayback.com/page"
         config = Config()
-        with pytest.raises(ValueError, match="WAYBACK_URL must look like"):
+        with pytest.raises(ValueError, match="^WAYBACK_URL: .* is not a web address"):
             WaybackDownloader(config)
 
     def test_unparseable_timestamp_fallback(self):
@@ -159,8 +160,8 @@ class TestPatternDetection:
     def test_tracker_patterns(self):
         assert self.dl._is_tracker("https://googletagmanager.com/gtag.js") is True
         assert self.dl._is_tracker("https://facebook.net/sdk.js") is True
-        assert self.dl._is_tracker("https://stats.example.com/t.js") is True
-        assert self.dl._is_tracker("https://tracking.example.com/t.js") is True
+        assert self.dl._is_tracker("https://stats.other.org/t.js") is True
+        assert self.dl._is_tracker("https://tracking.other.org/t.js") is True
         assert self.dl._is_tracker("https://cdn.other.com/analytics.js") is True
         # The archived site's own files are never trackers.
         assert self.dl._is_tracker("https://example.com/analytics.js") is False
@@ -168,7 +169,7 @@ class TestPatternDetection:
 
     def test_ad_patterns(self):
         assert self.dl._is_ad("https://advertising.com/ad.js") is True
-        assert self.dl._is_ad("https://adserver.example.com/ad.js") is True
+        assert self.dl._is_ad("https://adserver.other.org/ad.js") is True
         # A word in a file name is not an ad: these are the site's images.
         assert self.dl._is_ad("https://example.com/sponsor-banner.jpg") is False
         assert self.dl._is_ad("https://example.com/popup-ad.html") is False
@@ -226,7 +227,7 @@ class TestConvertToWaybackUrl:
         assert "if_" in result
 
     def test_backward_compat_wrapper(self):
-        result = self.dl._convert_to_wayback_url("http://example.com/page.png")
+        result = self.dl._convert_to_wayback_url_with_timestamp("http://example.com/page.png")
         assert "im_" in result
 
     def test_various_image_extensions(self):
@@ -408,103 +409,54 @@ class TestGetRelativeLinkPath:
         self.dl = _make_downloader()
 
     def test_page_gets_html_extension(self):
-        self.dl._current_page_url = "http://example.com/index.html"
-        result = self.dl._get_relative_link_path("http://example.com/about", "page")
+        result = self.dl._get_relative_link_path("http://example.com/about", "page", "http://example.com/index.html")
         assert result.endswith(".html")
 
     def test_asset_keeps_extension(self):
-        self.dl._current_page_url = "http://example.com/index.html"
-        result = self.dl._get_relative_link_path("http://example.com/style.css", "asset")
+        result = self.dl._get_relative_link_path(
+            "http://example.com/style.css", "asset", "http://example.com/index.html"
+        )
         assert result.endswith(".css")
 
     def test_google_fonts_preserves_domain(self):
-        self.dl._current_page_url = "http://example.com/index.html"
-        result = self.dl._get_relative_link_path("https://fonts.googleapis.com/css", "asset")
+        result = self.dl._get_relative_link_path(
+            "https://fonts.googleapis.com/css", "asset", "http://example.com/index.html"
+        )
         assert "fonts.googleapis.com" in result
 
     def test_google_gstatic_preserves_domain(self):
-        self.dl._current_page_url = "http://example.com/index.html"
-        result = self.dl._get_relative_link_path("https://fonts.gstatic.com/s/file.woff2", "asset")
+        result = self.dl._get_relative_link_path(
+            "https://fonts.gstatic.com/s/file.woff2", "asset", "http://example.com/index.html"
+        )
         assert "fonts.gstatic.com" in result
 
     def test_squarespace_cdn_preserves_domain(self):
-        self.dl._current_page_url = "http://example.com/index.html"
-        result = self.dl._get_relative_link_path("https://static1.squarespace.com/file.js", "asset")
+        result = self.dl._get_relative_link_path(
+            "https://static1.squarespace.com/file.js", "asset", "http://example.com/index.html"
+        )
         assert "static1.squarespace.com" in result
 
     def test_relative_from_subdirectory(self):
-        self.dl._current_page_url = "http://example.com/blog/post.html"
-        result = self.dl._get_relative_link_path("http://example.com/images/pic.jpg", "asset")
+        result = self.dl._get_relative_link_path(
+            "http://example.com/images/pic.jpg", "asset", "http://example.com/blog/post.html"
+        )
         assert ".." in result
 
-    def test_no_current_page_url(self):
-        """When _current_page_url is not set, path is returned as-is."""
-        if hasattr(self.dl, "_current_page_url"):
-            del self.dl._current_page_url
-        result = self.dl._get_relative_link_path("http://example.com/about", "page")
+    def test_no_linking_page(self):
+        """With no page to start from, the link starts at the root of the copy."""
+        result = self.dl._get_relative_link_path("http://example.com/about", "page", "")
         assert "about" in result
 
     def test_root_directory(self):
-        self.dl._current_page_url = "http://example.com/"
-        result = self.dl._get_relative_link_path("http://example.com/page", "page")
+        result = self.dl._get_relative_link_path("http://example.com/page", "page", "http://example.com/")
         assert "page" in result
 
     def test_preserves_query_and_fragment(self):
-        self.dl._current_page_url = "http://example.com/index.html"
-        result = self.dl._get_relative_link_path("http://example.com/page?q=1#sec", "page")
+        result = self.dl._get_relative_link_path(
+            "http://example.com/page?q=1#sec", "page", "http://example.com/index.html"
+        )
         assert "?q=1" in result
         assert "#sec" in result
-
-
-# ===================================================================
-# _to_relative_path
-# ===================================================================
-
-
-class TestToRelativePath:
-    def setup_method(self):
-        self.dl = _make_downloader()
-
-    def test_with_current_page(self):
-        self.dl._current_page_url = "http://example.com/blog/post.html"
-        result = self.dl._to_relative_path("/images/pic.jpg")
-        assert ".." in result
-
-    def test_without_current_page(self):
-        if hasattr(self.dl, "_current_page_url"):
-            del self.dl._current_page_url
-        result = self.dl._to_relative_path("/images/pic.jpg")
-        assert result == "/images/pic.jpg"
-
-    def test_non_absolute_path(self):
-        self.dl._current_page_url = "http://example.com/index.html"
-        result = self.dl._to_relative_path("relative/path")
-        assert result == "relative/path"
-
-
-# ===================================================================
-# _fallback_timestamps
-# ===================================================================
-
-
-class TestFallbackTimestamps:
-    def setup_method(self):
-        self.dl = _make_downloader()
-
-    def test_generates_at_most_three(self):
-        variants = self.dl._fallback_timestamps()
-        assert 0 < len(variants) <= 3
-        assert all(len(v) == 14 for v in variants)
-
-    def test_distinct(self):
-        variants = self.dl._fallback_timestamps()
-        assert len(set(variants)) == len(variants)
-
-    def test_excludes_original(self):
-        """Variant list should not include the exact original timestamp."""
-        original_ts = self.dl.original_datetime.strftime("%Y%m%d%H%M%S")
-        variants = self.dl._fallback_timestamps()
-        assert original_ts not in variants
 
 
 # ===================================================================
@@ -716,30 +668,29 @@ class TestExtractCssUrls:
 class TestRewriteCssUrls:
     def setup_method(self):
         self.dl = _make_downloader()
-        self.dl._current_page_url = "http://example.com/css/style.css"
 
     def test_wayback_url_rewritten(self):
         css = "body { background: url(https://web.archive.org/web/20250417203037im_/http://example.com/bg.jpg); }"
-        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css")
+        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css", "http://example.com/css/style.css")
         assert "web.archive.org" not in result
 
     def test_internal_url_made_relative(self):
         self.dl.config.make_internal_links_relative = True
         css = "body { background: url(http://example.com/images/bg.jpg); }"
-        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css")
+        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css", "http://example.com/css/style.css")
         assert "http://example.com" not in result
 
     def test_google_fonts_url_rewritten(self):
         self.dl.config.make_internal_links_relative = True
         css = "body { font-family: url(https://fonts.gstatic.com/s/roboto/v29/file.woff2); }"
-        result = self.dl._rewrite_css_urls(css, "https://fonts.googleapis.com/css")
+        result = self.dl._rewrite_css_urls(css, "https://fonts.googleapis.com/css", "http://example.com/css/style.css")
         assert "fonts.gstatic.com" in result
 
     def test_google_fonts_absolute_path(self):
         """In Google Fonts CSS, absolute paths like /s/roboto/... should resolve to fonts.gstatic.com."""
         self.dl.config.make_internal_links_relative = True
         css = "@font-face { src: url(/s/roboto/v29/file.woff2); }"
-        result = self.dl._rewrite_css_urls(css, "https://fonts.googleapis.com/css")
+        result = self.dl._rewrite_css_urls(css, "https://fonts.googleapis.com/css", "http://example.com/css/style.css")
         assert "fonts.gstatic.com" in result
 
 
@@ -998,36 +949,8 @@ class TestDownloadFile:
         # Should have made at least one request (the if_ version)
         assert call_count >= 1
 
-    def test_404_tries_timestamp_variants(self):
-        """On 404, should try nearby timestamps."""
-        import requests
-
-        attempt = 0
-
-        def mock_get(url, **kwargs):
-            nonlocal attempt
-            attempt += 1
-            resp = Mock()
-            if attempt <= 2:
-                # First two attempts fail with 404
-                resp.status_code = 404
-                error = requests.exceptions.HTTPError(response=resp)
-                resp.raise_for_status = Mock(side_effect=error)
-                resp.content = b""
-                return resp
-            else:
-                # Later attempt succeeds
-                resp.status_code = 200
-                resp.content = b"found content"
-                resp.raise_for_status = Mock()
-                return resp
-
-        self.dl.session.get = mock_get
-        result = self.dl.download_file("http://example.com/asset.css")
-        assert result == b"found content"
-
-    def test_timeout_tries_live_url_for_assets(self):
-        """On timeout, should try a well-known CDN live for non-HTML assets."""
+    def test_timeout_does_not_try_the_live_cdn(self):
+        """The archive may have the file: today's version must not take its place."""
         import requests
 
         attempt = 0
@@ -1044,8 +967,8 @@ class TestDownloadFile:
             return resp
 
         self.dl.session.get = mock_get
-        result = self.dl.download_file("https://static1.squarespace.com/image.jpg")
-        assert result == b"live content"
+        assert self.dl.download_file("https://static1.squarespace.com/image.jpg") is None
+        assert attempt == 1 and self.dl._last_failure == "unavailable"
 
     def test_timeout_no_live_fallback_for_html(self):
         """HTML pages should NOT fall back to live URL on timeout."""
@@ -1179,9 +1102,9 @@ class TestProcessHtml:
 
     def test_removes_ad_elements(self):
         self.dl.config.remove_ads = True
-        html = '<html><body><img src="https://ads.example.com/banner.jpg"><p>Content</p></body></html>'
+        html = '<html><body><img src="https://ads.other.org/banner.jpg"><p>Content</p></body></html>'
         processed, _ = self.dl._process_html(html, "http://example.com/")
-        assert "ads.example.com" not in processed
+        assert "ads.other.org" not in processed
 
     def test_removes_external_iframes(self):
         self.dl.config.remove_external_iframes = True
@@ -1386,12 +1309,16 @@ class TestDownloadMain:
         return dl
 
     def test_download_creates_output_dir(self, tmp_path):
-        """download() creates the output directory."""
-        dl = self._make_dl(tmp_path / "new")
+        """download() creates the output directory, and leaves none when nothing was saved."""
+        dl = self._make_dl(tmp_path / "new" / "deep")
         dl.download_file = Mock(return_value=None)  # no network
         with pytest.raises(RuntimeError, match="Nothing was saved"):
             dl.download()
-        assert (tmp_path / "new").is_dir()
+        assert list(tmp_path.iterdir()) == []
+        dl = self._make_dl(tmp_path / "new" / "deep")
+        dl.download_file = Mock(return_value=b"<html><body></body></html>")
+        dl.download()
+        assert (tmp_path / "new" / "deep" / "index.html").is_file()
 
     def test_download_respects_max_files(self, tmp_path):
         """download() stops when max_files is reached."""
@@ -1417,7 +1344,7 @@ class TestDownloadMain:
         dl.download_file = Mock(return_value=b"body { background: url(/bg.jpg); }")
         dl.download()
         assert "url(bg.jpg)" in (tmp_path / "style.css").read_text()
-        assert "Found 1 resources in CSS" in capsys.readouterr().out
+        assert "Found 1 resource in CSS" in capsys.readouterr().out
 
     def test_download_processes_js_file(self, tmp_path, capsys):
         """JavaScript files should be processed."""
@@ -1610,28 +1537,28 @@ class TestCliAdditional:
 
 
 # ===================================================================
-# _make_relative_path
+# _get_relative_link_path without a linking page
 # ===================================================================
 
 
-class TestMakeRelativePath:
+class TestLinkPathWithoutALinkingPage:
     def setup_method(self):
         self.dl = _make_downloader()
 
     def test_simple_path(self):
-        result = self.dl._make_relative_path("http://example.com/page.html")
+        result = self.dl._get_relative_link_path("http://example.com/page.html", "asset", "")
         assert "page.html" in result
 
     def test_with_query(self):
-        result = self.dl._make_relative_path("http://example.com/page?q=1")
+        result = self.dl._get_relative_link_path("http://example.com/page?q=1", "asset", "")
         assert "?q=1" in result
 
     def test_with_fragment(self):
-        result = self.dl._make_relative_path("http://example.com/page#section")
+        result = self.dl._get_relative_link_path("http://example.com/page#section", "asset", "")
         assert "#section" in result
 
     def test_root_path(self):
-        result = self.dl._make_relative_path("http://example.com/")
+        result = self.dl._get_relative_link_path("http://example.com/", "asset", "")
         assert result == "/index.html"
 
 
@@ -1655,7 +1582,7 @@ class TestContentTypeDetection:
         dl.config.base_url = base_url
         dl.download_file = Mock(return_value=content)
         dl.download()
-        return sorted((p.relative_to(tmp_path).as_posix(), p.read_bytes()) for p in tmp_path.rglob("*") if p.is_file())
+        return [(name, (tmp_path / name).read_bytes()) for name in saved(tmp_path)]
 
     # An extensionless URL is stored under .html whatever it holds, so for
     # these the sniffed type shows only in the bytes: a binary that is taken
@@ -1751,7 +1678,7 @@ class TestContentTypeDetection:
         assert (tmp_path / "index.html").read_bytes() == content
 
     def test_squarespace_cdn_in_inline_styles(self, tmp_path):
-        """Squarespace CDN URLs in inline styles should be rewritten."""
+        """A limit that skips the image leaves its original address."""
         dl = _make_downloader()
         dl.config.output_dir = str(tmp_path)
         dl.config.max_files = 1
@@ -1766,8 +1693,7 @@ class TestContentTypeDetection:
         dl._process_html = limited_process
         dl.download()
         saved = (tmp_path / "index.html").read_text()
-        assert "url(images.squarespace-cdn.com/content/bg.jpg)" in saved
-        assert "https://images.squarespace-cdn.com" not in saved
+        assert "url(https://images.squarespace-cdn.com/content/bg.jpg)" in saved
 
 
 # ===================================================================

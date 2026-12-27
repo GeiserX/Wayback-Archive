@@ -1,7 +1,13 @@
 """Nothing an archived page holds can act on the terminal of whoever runs the tool."""
 
+import importlib
+import inspect
+import pkgutil
+import re
+
+import wayback_archive
 from tests.fake_archive import SITE, html, run_cli
-from wayback_archive import downloader
+from wayback_archive import downloader, terminal
 
 ESC, BELL, CSI = "\x1b", "\x07", "\x9b"
 CLEAR = f"{ESC}[2J{ESC}]0;owned{BELL}"
@@ -60,6 +66,18 @@ class TestTerminalOutput:
             out = _output(capsys)
             assert code == 1 and "Error: \\x1b[2J" in out
             assert not _acts(out)
+
+    def test_every_module_prints_through_the_safe_print(self):
+        """A module that forgets the import gets the built-in print, without any error."""
+        printing = []
+        for info in pkgutil.iter_modules(wayback_archive.__path__):
+            if info.name in ("__main__", "cli", "terminal"):  # cli.py escapes what it prints itself
+                continue
+            module = importlib.import_module(f"wayback_archive.{info.name}")
+            if re.search(r"\bprint\(", inspect.getsource(module)):
+                printing.append(info.name)
+                assert getattr(module, "print", None) is terminal.print, info.name
+        assert "fetch" in printing and "downloader" in printing
 
     def test_ordinary_text_is_printed_as_it_is(self, capsys):
         downloader.print("\n⚠️  /página/日本 (100%) C:\\temp", end="\n\n")

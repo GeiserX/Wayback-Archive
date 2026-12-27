@@ -29,121 +29,6 @@ class TestDownloadFileFallbacks:
     def setup_method(self):
         self.dl = _make_dl()
 
-    def test_404_html_tries_if_variant_timestamps(self):
-        """For HTML pages, 404 fallback should try if_ variant for each timestamp."""
-        import requests
-
-        attempt = 0
-
-        def mock_get(url, **kwargs):
-            nonlocal attempt
-            attempt += 1
-            resp = Mock()
-            if attempt <= 3:
-                resp.status_code = 404
-                error = requests.exceptions.HTTPError(response=resp)
-                resp.raise_for_status = Mock(side_effect=error)
-                resp.content = b""
-            else:
-                resp.status_code = 200
-                resp.content = b"<html><body>Found via timestamp variant</body></html>"
-                resp.raise_for_status = Mock()
-            return resp
-
-        self.dl.session.get = Mock(side_effect=mock_get)
-        result = self.dl.download_file("http://example.com/page.html")
-        assert result == b"<html><body>Found via timestamp variant</body></html>"
-        assert "if_/" in self.dl.session.get.call_args.args[0]
-
-    def test_404_non_html_tries_regular_variant_timestamps(self):
-        """For non-HTML assets, 404 fallback should try regular timestamps (not if_)."""
-        import requests
-
-        attempt = 0
-
-        def mock_get(url, **kwargs):
-            nonlocal attempt
-            attempt += 1
-            resp = Mock()
-            if attempt <= 2:
-                resp.status_code = 404
-                error = requests.exceptions.HTTPError(response=resp)
-                resp.raise_for_status = Mock(side_effect=error)
-                resp.content = b""
-            else:
-                resp.status_code = 200
-                resp.content = b"\x00\x01\x00\x00"  # binary font data
-                resp.raise_for_status = Mock()
-            return resp
-
-        self.dl.session.get = Mock(side_effect=mock_get)
-        result = self.dl.download_file("http://example.com/style.css")
-        assert result == b"\x00\x01\x00\x00"
-        assert "cs_/" in self.dl.session.get.call_args.args[0]
-
-    def test_404_variant_corrupted_font_continues(self):
-        """Corrupted font in variant timestamp should continue to next variant."""
-        import requests
-
-        attempt = 0
-
-        def mock_get(url, **kwargs):
-            nonlocal attempt
-            attempt += 1
-            resp = Mock()
-            if attempt == 1:
-                # First attempt: 404
-                resp.status_code = 404
-                error = requests.exceptions.HTTPError(response=resp)
-                resp.raise_for_status = Mock(side_effect=error)
-                resp.content = b""
-            elif attempt <= 3:
-                # Variant attempts return corrupted font (HTML error page)
-                resp.status_code = 200
-                resp.content = b"<!DOCTYPE html><html>Error</html>"
-                resp.raise_for_status = Mock()
-            else:
-                # Eventually get real font
-                resp.status_code = 200
-                resp.content = b"\x00\x01\x00\x00" + b"\x00" * 50
-                resp.raise_for_status = Mock()
-            return resp
-
-        self.dl.session.get = mock_get
-        result = self.dl.download_file("http://example.com/font.woff")
-        assert result == b"\x00\x01\x00\x00" + b"\x00" * 50
-        assert attempt == 4
-
-    def test_404_variant_exception_continues(self):
-        """One failed variant does not hide the next one."""
-        import requests
-
-        attempt = 0
-
-        def mock_get(url, **kwargs):
-            nonlocal attempt
-            attempt += 1
-            if attempt == 1:
-                resp = Mock()
-                resp.status_code = 404
-                error = requests.exceptions.HTTPError(response=resp)
-                resp.raise_for_status = Mock(side_effect=error)
-                resp.content = b""
-                return resp
-            elif attempt == 2:
-                raise requests.exceptions.ConnectionError("network down")
-            else:
-                resp = Mock()
-                resp.status_code = 200
-                resp.content = b"found it"
-                resp.raise_for_status = Mock()
-                return resp
-
-        self.dl.session.get = mock_get
-        result = self.dl.download_file("http://example.com/style.css")
-        assert result == b"found it"
-        assert attempt == 3
-
     def test_404_live_fallback_timeout(self):
         """Live URL fallback should handle timeouts gracefully."""
         import requests
@@ -260,7 +145,7 @@ class TestDownloadFileFallbacks:
 
         self.dl.session.get = mock_get
         result = self.dl.download_file("http://example.com/page")
-        assert result is not None
+        assert result == b"<!DOCTYPE html>\xff\xfe" + b"\x00" * 200
 
     def test_html_if_fails_falls_to_regular(self):
         """If the if_ request raises an exception, should fall through to regular."""
@@ -280,7 +165,7 @@ class TestDownloadFileFallbacks:
 
         self.dl.session.get = mock_get
         result = self.dl.download_file("http://example.com/page")
-        assert result is not None
+        assert result == b"<html><body>Regular page</body></html>"
 
 
 # ===================================================================
@@ -521,7 +406,7 @@ class TestRemainingAttributeRewrite:
         """Squarespace CDN with query string in data attribute."""
         html = '<html><body><div data-src="https://images.squarespace-cdn.com/content/v1/photo.jpg?format=500w">Content</div></body></html>'
         processed, _ = self.dl._process_html(html, "http://example.com/index.html")
-        assert 'data-src="images.squarespace-cdn.com/content/v1/photo.jpg?format=500w"' in processed
+        assert 'data-src="images.squarespace-cdn.com/content/v1/photo__q649c5b70e4.jpg?format=500w"' in processed
 
 
 # ===================================================================
@@ -575,7 +460,7 @@ class TestPictureSrcsetDeep:
         </body></html>
         """
         processed, links = self.dl._process_html(html, "http://example.com/index.html")
-        assert 'srcset="images.squarespace-cdn.com/content/v1/img.jpg?format=500w 500w"' in processed
+        assert 'srcset="images.squarespace-cdn.com/content/v1/img__q649c5b70e4.jpg?format=500w 500w"' in processed
 
     def test_srcset_squarespace_not_relative(self):
         """Squarespace CDN URLs in srcset when make_internal_links_relative=False."""
@@ -736,18 +621,6 @@ class TestDownloadLoopDeep:
         dl._extract_css_urls.assert_called_once()
         assert (tmp_path / "style.css").read_bytes() == dl.download_file.return_value
 
-    def test_download_content_type_detection_error(self, tmp_path, capsys):
-        """Error during content type detection should be handled."""
-        dl = _make_dl()
-        dl.config.output_dir = str(tmp_path)
-        dl.config.max_files = 1
-        dl.config.base_url = "http://example.com/file"
-        dl.download_file = Mock(return_value=b"some content")
-        with patch("mimetypes.guess_type", side_effect=ValueError("bad type")):
-            dl.download()
-        assert "Error detecting content type" in capsys.readouterr().out
-        assert (tmp_path / "file.html").exists()
-
     def test_download_queue_shows_remaining(self, tmp_path, capsys):
         """Queue size > 1 should show remaining count."""
         dl = _make_dl()
@@ -770,7 +643,7 @@ class TestDownloadLoopDeep:
             return_value=("<html>Page</html>", ["http://example.com/style.css", "http://example.com/app.js"])
         )
         dl.download()
-        assert "Queue: 1 files remaining" in capsys.readouterr().out
+        assert "Queue: 1 file remaining" in capsys.readouterr().out
 
     def test_download_max_files_with_limit_info(self, tmp_path, capsys):
         """Max files limit should be shown in output."""
@@ -780,7 +653,7 @@ class TestDownloadLoopDeep:
         dl.download_file = Mock(return_value=b"<html><body>Test</body></html>")
         dl._process_html = Mock(return_value=("<html>Test</html>", ["http://example.com/p2"]))
         dl.download()
-        assert "Reached MAX_FILES limit (1)" in capsys.readouterr().out
+        assert "Stopped at the file limit (1)" in capsys.readouterr().out
 
 
 # ===================================================================
@@ -791,13 +664,12 @@ class TestDownloadLoopDeep:
 class TestRewriteCssUrlsDeep:
     def setup_method(self):
         self.dl = _make_dl()
-        self.dl._current_page_url = "http://example.com/css/style.css"
 
     def test_squarespace_cdn_url(self):
         """Squarespace CDN URLs in CSS should be rewritten to relative paths."""
         self.dl.config.make_internal_links_relative = True
         css = "body { background: url(https://images.squarespace-cdn.com/content/bg.jpg); }"
-        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css")
+        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css", "http://example.com/css/style.css")
         # Should be rewritten (no longer the original absolute URL)
         assert "https://images.squarespace-cdn.com" not in result
         assert "url(" in result
@@ -806,26 +678,30 @@ class TestRewriteCssUrlsDeep:
         """Squarespace CDN URLs when make_internal_links_relative=False."""
         self.dl.config.make_internal_links_relative = False
         css = "body { background: url(https://images.squarespace-cdn.com/content/bg.jpg); }"
-        rewritten = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css")
+        rewritten = self.dl._rewrite_css_urls(
+            css, "http://example.com/css/style.css", "http://example.com/css/style.css"
+        )
         assert rewritten == css
 
     def test_external_url_preserved(self):
         """External (non-internal, non-CDN) URLs should be preserved."""
         css = "body { background: url(https://cdn.other.com/bg.jpg); }"
-        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css")
+        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css", "http://example.com/css/style.css")
         assert "cdn.other.com" in result
 
     def test_relative_wayback_url(self):
         """Relative wayback URLs in CSS should be rewritten."""
         css = "body { background: url(/web/20250417203037im_/http://example.com/bg.jpg); }"
-        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css")
+        result = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css", "http://example.com/css/style.css")
         assert "web.archive.org" not in result
 
     def test_google_fonts_googleapis_path(self):
         """Google Fonts CSS file paths should be handled specially."""
         self.dl.config.make_internal_links_relative = True
         css = "@font-face { src: url(https://fonts.googleapis.com/css?family=Roboto); }"
-        rewritten = self.dl._rewrite_css_urls(css, "http://example.com/css/style.css")
+        rewritten = self.dl._rewrite_css_urls(
+            css, "http://example.com/css/style.css", "http://example.com/css/style.css"
+        )
         assert "url(../fonts.googleapis.com/css-7b4f6597.css)" in rewritten
 
 
@@ -944,15 +820,13 @@ class TestDownloadProcessingErrors:
         assert (tmp_path / "i.png").read_bytes() == b"image"
 
     def test_download_content_type_from_path_extensions(self, tmp_path):
-        """URLs with extensions where mimetypes returns None should use path-based detection."""
+        """A file of a type Python does not know is saved as it came."""
         dl = _make_dl()
         dl.config.output_dir = str(tmp_path)
         dl.config.max_files = 1
-        # Use an unusual URL structure where mimetypes might fail
         dl.config.base_url = "http://example.com/font.woff"
         dl.download_file = Mock(return_value=b"\x00\x01\x00\x00" + b"\x00" * 50)
-        with patch("mimetypes.guess_type", return_value=(None, None)):
-            dl.download()
+        dl.download()
         assert (tmp_path / "font.woff").read_bytes() == dl.download_file.return_value
 
     def test_download_css_with_corrupted_fonts_processing(self, tmp_path):
@@ -1047,8 +921,8 @@ class TestImageOptimization:
         result = self.dl._optimize_image(content, "JPEG")
         assert result == content
 
-    def test_optimize_cmyk_jpeg_conversion(self):
-        """A CMYK JPEG is converted to RGB."""
+    def test_optimize_cmyk_jpeg_keeps_the_original(self):
+        """A conversion to RGB would change its colours."""
         from io import BytesIO
 
         from PIL import Image
@@ -1058,7 +932,7 @@ class TestImageOptimization:
         img.save(buf, format="JPEG", quality=100)
         content = buf.getvalue()
         result = self.dl._optimize_image(content, "JPEG")
-        assert Image.open(BytesIO(result)).mode == "RGB"
+        assert result == content
 
     def test_optimize_palette_png_keeps_its_mode(self):
         """A palette (P) PNG stays a palette PNG."""
@@ -1378,13 +1252,12 @@ class TestCssRewriteSquarespaceCdnNotRelative:
 
     def setup_method(self):
         self.dl = _make_dl()
-        self.dl._current_page_url = "http://example.com/style.css"
 
     def test_squarespace_cdn_css_not_relative(self):
         """Squarespace CDN URLs in CSS with make_internal_links_relative=False."""
         self.dl.config.make_internal_links_relative = False
         css = "body { background: url(https://images.squarespace-cdn.com/content/bg.jpg); }"
-        result = self.dl._rewrite_css_urls(css, "http://example.com/style.css")
+        result = self.dl._rewrite_css_urls(css, "http://example.com/style.css", "http://example.com/style.css")
         # Should still contain url()
         assert "url(" in result
 

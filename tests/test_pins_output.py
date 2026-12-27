@@ -11,7 +11,7 @@ from wayback_archive.downloader import WaybackDownloader
     [
         BANNER + "Wayback-Archive Downloader" + BANNER,
         f"\nStarting URL: {ORIGIN}/\nOutput directory: ",
-        "\n⚠️  TEST MODE: Limited to 40 files\n",
+        "\nCapture date: 1 January 2020\nFile limit: 40\n",
         f"\n[1 (limit: 40)] Downloading HTML: {ORIGIN}/\n",
         f"\n{INDENT}Queue: 7 files remaining\n",
         f"\n{INDENT}✓ Downloaded (0.3 KB)\n",
@@ -19,9 +19,9 @@ from wayback_archive.downloader import WaybackDownloader
         f"\n{INDENT}Processing HTML and extracting links...\n",
         f"\n{INDENT}Found 8 new links to download\n",
         f"\n{INDENT}Processing CSS and extracting resources...\n",
-        f"\n{INDENT}Found 1 resources in CSS\n",
+        f"\n{INDENT}Found 1 resource in CSS\n",
         f"\n{INDENT}Processing JavaScript and extracting URLs...\n",
-        f"\n{INDENT}Found 1 URLs in JavaScript\n",
+        f"\n{INDENT}Found 1 URL in JavaScript\n",
         f"\n{INDENT}⚠️  Failed: got an HTML page instead of the file\n",
         f"\n{INDENT}📥 Queued Google Font file for download: {FONT_FILE}...\n",
         f"\n{INDENT}📥 Queued Google Fonts CSS for download: {FONT_CSS}...\n",
@@ -41,7 +41,7 @@ def test_progress_line(out, text):
 
 def test_limit_notice(out):
     assert (
-        f"{BANNER}⚠️  Reached MAX_FILES limit (1) - stopping download{BANNER}"
+        f"{BANNER}Stopped at the file limit (1){BANNER}"
         in Crawl({ORIGIN + "/": page('<a href="/b">x</a>')}, out, max_files=1).out
     )
 
@@ -65,8 +65,8 @@ ROWS = b'[["timestamp"],["20190101000000"]]'
 def test_nearest_capture_query(out):
     c = capture(out, ROWS, page("ok"))
     assert (
-        f"{INDENT}⚠️  Capture is archived HTTP 403; looking for the nearest good one\n" in c.out
-        and f"{INDENT}Requested capture is archived HTTP 403; using nearest good capture 20190101000000\n" in c.out
+        f"{INDENT}Capture is archived HTTP 403; looking for the nearest good one\n" in c.out
+        and f"{INDENT}Not usable at this date (archived HTTP 403); using the capture of 1 January 2019\n" in c.out
     )
     assert cdx_requests(c) == [
         {
@@ -92,7 +92,7 @@ def test_unusable_alternative(out):
 def test_cdx_failure_limit(out):
     c = capture(out, (503, b"", {}), b"", n=5)
     assert (
-        f"{INDENT}⚠️  The Wayback CDX index is not answering; no more capture lookups this run\n" in c.out
+        f"{INDENT}⚠️  The index of the Wayback Machine is not answering; no more lookups in this run\n" in c.out
         and len(cdx_requests(c)) == 3
     )
 
@@ -158,7 +158,7 @@ def test_image_write_error(out, monkeypatch):
 
 def test_missing_start_page(out):
     r = Crawl({}, out)
-    assert "Total files processed" not in r.out and isinstance(r.err, RuntimeError)
+    assert "Saved:" not in r.out and isinstance(r.err, RuntimeError)
 
 
 def test_optimization_fallback(out, monkeypatch, capsys):

@@ -166,7 +166,7 @@ class TestEachHopIsChecked:
         archive.answer = _redirecting(START)
         with pytest.raises(requests.exceptions.TooManyRedirects):
             dl._wayback_get(START, timeout=5)
-        assert len(archive.seen) == dl.MAX_REDIRECTS + 1
+        assert len(archive.seen) == 1
 
 
 class TestHopsAreAskedPolitely:

@@ -6,7 +6,16 @@ Keep credentials in environment variables or a vault. Never commit them.
 
 - `wayback_archive/cli.py`: the `wayback-archive` entry point; loads `.env` from the working directory and runs the download.
 - `wayback_archive/config.py`: every setting, read from environment variables (`WAYBACK_URL`, `OUTPUT_DIR`, `MAX_FILES`, ...).
-- `wayback_archive/downloader.py`: everything else, in `WaybackDownloader`. `_crawl_url()` resolves a reference. The crawl loop in `download()` calls `download_file()` to fetch each URL. `_process_html()` rewrites pages and `_rewrite_css_urls()` rewrites stylesheets. `_get_local_path()` chooses where to save each file.
+- `wayback_archive/downloader.py`: `WaybackDownloader` and the crawl loop, `download()`. It is one object made of layers, one class per module, and a layer calls only those below it. From the bottom:
+  - `address.py`: functions that read an address, for every layer.
+  - `base.py`: every attribute a run keeps, the session, the start URL.
+  - `urls.py`: what a URL is. `_normalize_url()`, `_is_internal_url()`; `_crawl_url()` resolves a reference. `blocklist.py`: trackers, ads, and which files of other hosts are saved.
+  - `paths.py`: `_get_local_path()` chooses where to save each file, `_get_relative_link_path()` writes the link to it. `storage.py`: whole-file writes and the resume state. `summary.py`: what a run prints when it ends.
+  - `fetch.py`: `download_file()` fetches one URL, and `_wayback_get()` makes every request to the archive.
+  - `content.py`: decoding, minifying, image recompression, URLs in scripts.
+  - `css.py`: `_rewrite_css_urls()` rewrites stylesheets. `page.py`: `_process_html()` rewrites pages.
+- `wayback_archive/result.py`: `DownloadResult`, what `download()` returns to Python.
+- `wayback_archive/terminal.py`: the `print` of the package, which spells out control characters. A module that prints imports it: the built-in one lets an archived page act on the terminal.
 - `tests/`: pytest. `tests/conftest.py` has an autouse guard that refuses every connection that is not to localhost, so a test needs mocked responses or a local server.
 - `docs/`: the Zensical site (`zensical.toml`), built with `--strict` and checked by `.github/scripts/site-check.py`, so a broken link or a page missing from `nav` in `zensical.toml` fails CI.
 

@@ -1,9 +1,11 @@
 from tests.fake_wayback import ORIGIN, THROTTLED, Crawl, make, page
+from wayback_archive import __version__
 
 
 def test_user_agent(out):
     assert (
-        make({}, out)[0].session.headers["User-Agent"] == "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        make({}, out)[0].session.headers["User-Agent"]
+        == f"wayback-archive/{__version__} (+https://github.com/GeiserX/Wayback-Archive)"
     )
 
 
@@ -30,6 +32,6 @@ def test_session_environment(out):
 
 
 def test_jquery_subdirectory(out):
-    assert not any(
+    assert any(
         "code.jquery" in u for u in Crawl({ORIGIN + "/": page('<script src="/cdn/jquery.min.js"></script>')}, out).urls
     )

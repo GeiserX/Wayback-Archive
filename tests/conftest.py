@@ -32,6 +32,8 @@ def _clean_config_env(monkeypatch):
         from wayback_archive.config import Config
     except ImportError:  # test_no_network runs this file outside the project
         return
+    # Mock only archive waits. Loopback servers still use real time.
+    monkeypatch.setattr("wayback_archive.base._sleep", lambda seconds: None)
     for name in Config.ENV_VARS:
         monkeypatch.delenv(name, raising=False)
 

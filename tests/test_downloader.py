@@ -37,7 +37,7 @@ class TestWaybackDownloader:
 
     def test_is_ad(self):
         """Test ad detection."""
-        assert self.downloader._is_ad("https://ads.example.com/banner.jpg") is True
+        assert self.downloader._is_ad("https://ads.other.org/banner.jpg") is True
         assert self.downloader._is_ad("https://example.com/image.jpg") is False
 
     def test_is_contact_link(self):
@@ -48,7 +48,7 @@ class TestWaybackDownloader:
 
     def test_convert_to_wayback_url(self):
         """Test Wayback URL conversion."""
-        wayback_url = self.downloader._convert_to_wayback_url("http://example.com/page")
+        wayback_url = self.downloader._convert_to_wayback_url_with_timestamp("http://example.com/page")
         assert "web.archive.org" in wayback_url
         assert "20250417203037" in wayback_url
 
@@ -64,7 +64,7 @@ class TestWaybackDownloader:
 
     def test_make_relative_path(self):
         """Test relative path conversion."""
-        path = self.downloader._make_relative_path("http://example.com/page.html")
+        path = self.downloader._get_relative_link_path("http://example.com/page.html", "asset", "")
         assert path == "/page.html"
 
     def test_get_local_path(self):
