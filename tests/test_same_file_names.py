@@ -18,6 +18,13 @@ def test_names_that_are_one_file_on_some_disks_get_two_files(out, first, second)
     assert sorted(f.read_bytes() for f in out.rglob("*.png")) == sorted(pictures.values())
 
 
+def test_long_folders_do_not_hide_the_end_of_a_name(out):
+    folder = f"{ORIGIN}/é/{'a' * 150}/{'b' * 150}/"
+    d, _ = make({}, out)
+    names = [d._get_local_path(folder + name).name for name in ("A.png", "a.png", "b.png")]
+    assert names[0] == "A.png" and names[1].startswith("a~") and names[2] == "b.png"
+
+
 def test_a_resumed_run_knows_the_names_in_any_case(out):
     site = {
         ORIGIN + "/": page('<img src="/A.png"><img src="/b.png"><a href="/p">p</a>'),
