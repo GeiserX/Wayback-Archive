@@ -3394,8 +3394,9 @@ class WaybackDownloader:
             path_kinds = dict(state["path_kinds"])
             kind_by_path = {self._state_key_in(k): v for k, v in state["kind_by_path"].items()}
             # The rules a link on a page goes through, so an edited or older
-            # state file cannot ask for more than a page can.
-            queue = [self._crawl_url(url, base_url) for url in list(state["queue"])]
+            # state file cannot ask for more than a page can. The start URL is
+            # the one of this command, and the crawl knows it as written.
+            queue = [url if url == start_url else self._crawl_url(url, base_url) for url in list(state["queue"])]
             state["queue"] = [url for url in queue if url]
             state["failed_urls"] = list(state["failed_urls"])
             state["files_downloaded"] = int(state["files_downloaded"])

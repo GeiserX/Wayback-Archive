@@ -35,7 +35,7 @@ MUTANTS = [
     ("invisible characters hide a name", 'unicodedata.category(c) != "Cf"', "c", NAMES),
     ("the state file may be replaced", "names[0] == self.STATE_FILE or", "", OWN),
     ("a .part name may be written", 'name.startswith(".wayback-archive-") and name.endswith(".part")', "False", OWN),
-    ("a resumed queue is trusted", 'queue = [self._crawl_url(url, base_url) for url in list(state["queue"])]', 'queue = [str(url) for url in list(state["queue"])]', OWN),
+    ("a resumed queue is trusted", 'url if url == start_url else self._crawl_url(url, base_url)', 'str(url)', OWN),
 ]  # fmt: skip
 
 

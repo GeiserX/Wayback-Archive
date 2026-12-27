@@ -287,11 +287,11 @@ class TestRedirectedStart:
     OLD_WAYBACK = "https://web.archive.org/web/20200101000000/http://old.com/"
     PAGE = b'<html><body><a href="/a.html">a</a></body></html>'
 
-    def _serve(self, dl, calls, interrupt_in_process=False):
+    def _serve(self, dl, calls, interrupt_in_process=False, start=OLD + "/"):
         def fake_download_file(url):
             calls.append(url)
             dl._last_failure = None
-            redirected = url == self.OLD + "/"
+            redirected = url == start
             dl._last_final_url = "https://web.archive.org/web/20200101000000/http://new.com/" if redirected else None
             return self.PAGE
 
@@ -303,20 +303,22 @@ class TestRedirectedStart:
 
             dl._process_html = interrupt
 
-    def test_interrupt_on_a_redirected_start_page_resumes_on_the_new_host(self, tmp_path):
+    @pytest.mark.parametrize("start", ["", "#top", "x/../index.html"])
+    def test_interrupt_on_a_redirected_start_page_resumes_on_the_new_host(self, tmp_path, start):
         out_dir = tmp_path / "out"
-        dl = _make_downloader(out_dir, wayback_url=self.OLD_WAYBACK)
-        self._serve(dl, [], interrupt_in_process=True)
+        wayback_url, start = self.OLD_WAYBACK + start, self.OLD + "/" + start
+        dl = _make_downloader(out_dir, wayback_url=wayback_url)
+        self._serve(dl, [], interrupt_in_process=True, start=start)
         with pytest.raises(KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
             dl.download()
         assert _state(out_dir)["domain"] == "old.com"
 
         calls = []
-        dl = _make_downloader(out_dir, wayback_url=self.OLD_WAYBACK)
-        self._serve(dl, calls)
+        dl = _make_downloader(out_dir, wayback_url=wayback_url)
+        self._serve(dl, calls, start=start)
         with contextlib.redirect_stdout(io.StringIO()):
             dl.download()
-        assert calls == [self.OLD + "/", "http://new.com/a.html"]
+        assert calls == [start, "http://new.com/a.html"]
 
 
 class TestDamagedState:
