@@ -37,6 +37,9 @@ wayback-archive = "wayback_archive.cli:main"
 version = { attr = "wayback_archive.__version__" }
 dependencies = { file = ["config/requirements.txt"] }
 
+[tool.setuptools.package-data]
+wayback_archive = ["py.typed"]
+
 [tool.setuptools.packages.find]
 include = ["wayback_archive*"]
 
