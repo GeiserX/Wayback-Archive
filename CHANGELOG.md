@@ -10,6 +10,7 @@ All notable changes to this project are listed here. The format follows
 
 - A link with `..` in it (`http://site/../../../save/http://other/`) no longer reaches another page of web.archive.org or another site's capture. The dots are resolved first, as a browser does.
 - A crafted link to a Google Fonts or Squarespace host can no longer place a file outside that host's folder, or replace an output folder that is a symbolic link.
+- An archived page can no longer turn the copy into a git repository, whose settings can make `git status` run a command, or change the `.git` folder of a copy you keep in git. A name that starts with `.git` or `.env` gets `_` for its dot, and a file from a CDN called exactly `HEAD` is stored as `HEAD_`. A site page called `/HEAD` or `/config` keeps its name.
 
 ## [1.6.0] - 2026-10-27
 

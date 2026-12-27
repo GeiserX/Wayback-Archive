@@ -7,6 +7,7 @@ import os
 import posixpath
 import re
 import sys
+import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlparse, urlsplit
@@ -46,6 +47,19 @@ def _host_matches(url: str, hosts) -> bool:
         return False
     host = (hostname or "").lower().removesuffix(".")
     return bool(host) and any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def _fold_name(name: str) -> str:
+    """A file name reduced to what a case-insensitive disk compares.
+
+    macOS opens ".git" for ".GIT", and "state" for "\u017ftate"; HFS+ also
+    skips invisible characters such as U+200C. Compare names in this form
+    before trusting that two of them are different files.
+    """
+    if name.isascii():
+        return name.lower()
+    visible = "".join(c for c in name if unicodedata.category(c) != "Cf")
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", visible).casefold())
 
 
 _DOT_SEGMENT = re.compile(r"(?:\.|%2e){1,2}", re.IGNORECASE)
@@ -708,8 +722,8 @@ class WaybackDownloader:
 
         Applied on every OS, so an archive made on Linux can be copied to
         Windows as is: forbidden characters become "_", trailing dots and
-        spaces go, a reserved name (CON, nul.txt) gets "_" after its stem,
-        and a name over max_name_bytes keeps its head and extension around
+        spaces go, a reserved name (CON, nul.txt) gets "_" after its stem, a
+        name that starts with .git or .env gets "_" for its dot, and a name over max_name_bytes keeps its head and extension around
         a hash of the full name.
 
         Args:
@@ -723,6 +737,11 @@ class WaybackDownloader:
         stem, dot, rest = name.partition(".")
         if stem.upper() in self._WINDOWS_RESERVED:
             name = f"{stem}_{dot}{rest}"
+        # A copy may live in a git checkout, or be a working directory that
+        # holds settings: the archive must not write either (git~1 is what
+        # Windows calls .git).
+        if _fold_name(name).startswith((".git", ".env", "git~1")):
+            name = "_" + name.removeprefix(".")
         encoded = name.encode("utf-8")
         if len(encoded) > max_name_bytes:
             ext = os.path.splitext(name)[1]
@@ -826,7 +845,14 @@ class WaybackDownloader:
                 arbitrary write.
         """
         output_dir = Path(self.config.output_dir)
-        candidate = output_dir / self._sanitize_output_relpath(relative_path)
+        relative = self._sanitize_output_relpath(relative_path)
+        # git takes any folder for a repository, and runs commands named in its
+        # config, once it holds a readable file HEAD: no .git folder needed. No
+        # layout works without that file, so storing none is enough. A page
+        # called /HEAD is HEAD.html and keeps its name.
+        if _fold_name(posixpath.basename(relative)) == "head":
+            relative += "_"
+        candidate = output_dir / relative
 
         root = os.path.realpath(output_dir)
         resolved = os.path.realpath(candidate)

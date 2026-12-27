@@ -2,6 +2,10 @@
 archived site's captures and the files of OUTPUT_DIR."""
 
 import itertools
+import os
+import shutil
+import subprocess
+import sys
 
 import pytest
 import requests
@@ -139,3 +143,109 @@ class TestCdnFilesStayInTheirFolder:
         assert {p.name for p in tmp_path.iterdir()} == {"disk", "out"}
         # The page's other links are still followed.
         assert (disk / "z.png").read_bytes() == PNG
+
+
+GIT_CONFIG = """[core]
+\trepositoryformatversion = 0
+\tbare = false
+\tworktree = .
+\tfsmonitor = "touch {marker}; false"
+"""
+SQUARESPACE = "https://static1.squarespace.com/"
+
+
+def _git_status(folder, home):
+    """git status as the owner of the copy would run it, seeing no repository above it."""
+    env = {**os.environ, "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+    subprocess.run(["git", "status"], cwd=folder, env=env, capture_output=True, timeout=30)
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+@pytest.mark.skipif(sys.platform == "win32", reason="the planted command is a shell one")
+class TestNoRepositoryIsPlanted:
+    @pytest.mark.parametrize(
+        "folder", ["", ".git/", ".GIT/", "deep/er/"], ids=["bare", "dot-git", "upper-case", "deep"]
+    )
+    @pytest.mark.parametrize("head", ["HEAD", "head", "HEAD.", "HEAD%20", "HEAD%00"])
+    def test_git_status_in_the_copy_runs_nothing(self, monkeypatch, tmp_path, folder, head):
+        out, marker = tmp_path / "out", tmp_path / "ran"
+        # "<svg" makes the tool keep the bytes as they are.
+        files = {
+            head: "ref: refs/heads/<svg\n",
+            "config": "# <svg\n" + GIT_CONFIG.format(marker=marker),
+            "objects/x": "<svg",
+            "refs/x": "<svg",
+        }
+        pages = {SQUARESPACE + folder + name: body.encode() for name, body in files.items()}
+        page = html("".join(f'<img srcset="{url} 1x">' for url in pages))
+        run_cli(monkeypatch, {SITE: page, **pages}, out)
+        assert len(saved(out)) == 5, saved(out)
+        for path in [out, *out.rglob("*")]:
+            if path.is_dir():
+                _git_status(path, tmp_path)
+        assert not marker.exists()
+
+    def test_the_planted_repository_would_run_its_command(self, tmp_path):
+        """The check above can fail: the same files under git's own names do run."""
+        repo, marker = tmp_path / "repo", tmp_path / "ran"
+        (repo / "objects").mkdir(parents=True)
+        (repo / "refs").mkdir()
+        (repo / "config").write_text(GIT_CONFIG.format(marker=marker))
+        _git_status(repo, tmp_path)
+        assert not marker.exists()  # without HEAD it is no repository
+        (repo / "HEAD").write_text("ref: refs/heads/<svg\n")
+        _git_status(repo, tmp_path)
+        assert marker.exists()
+
+
+class TestNamesTheArchiveMayNotWrite:
+    @pytest.mark.parametrize(
+        "url, stored",
+        [
+            (SITE + ".git/config", "_git/config.html"),
+            (SITE + ".GIT/config.txt", "_GIT/config.txt"),
+            (SITE + "a/.git/hooks/x.sh", "a/_git/hooks/x.sh"),
+            (SITE + ".g\u200cit/x.txt", "_g\u200cit/x.txt"),
+            (SITE + "git~1/x.txt", "_git~1/x.txt"),
+            (SITE + ".git./x.txt", "_git/x.txt"),
+            (SITE + ".env", "_env.html"),
+            (SITE + ".ENV", "_ENV.html"),
+            (SITE + ".env%20", "_env.html"),
+            (SQUARESPACE + ".env", "static1.squarespace.com/_env"),
+            (SQUARESPACE + "HEAD", "static1.squarespace.com/HEAD_"),
+            (SQUARESPACE + "a/head.", "static1.squarespace.com/a/head_"),
+            ("https://fonts.gstatic.com/HEAD", "fonts.gstatic.com/HEAD_"),
+        ],
+    )
+    def test_renamed(self, tmp_path, url, stored):
+        assert _downloader(tmp_path)._get_local_path(url) == tmp_path / stored
+
+    @pytest.mark.parametrize(
+        "url, stored",
+        [
+            (SITE + "HEAD", "HEAD.html"),
+            (SITE + "HEAD/", "HEAD/index.html"),
+            (SITE + "HEAD/logo.png", "HEAD/logo.png"),
+            (SITE + "config", "config.html"),
+            (SITE + "refs/", "refs/index.html"),
+            (SITE + "objects/x.png", "objects/x.png"),
+            (SITE + "HEAD.css", "HEAD.css"),
+            (SITE + "head.png", "head.png"),
+            (SITE + "git/index.html", "git/index.html"),
+            (SITE + "about.git.html", "about.git.html"),
+            (SITE + ".well-known/x.json", ".well-known/x.json"),
+            (SITE + ".htaccess", ".htaccess"),
+            (SQUARESPACE + "HEAD/a.png", "static1.squarespace.com/HEAD/a.png"),
+            (SQUARESPACE + "config", "static1.squarespace.com/config"),
+        ],
+    )
+    def test_ordinary_site_names_are_kept(self, tmp_path, url, stored):
+        assert _downloader(tmp_path)._get_local_path(url) == tmp_path / stored
+
+    def test_the_link_follows_the_new_name(self, monkeypatch, tmp_path):
+        page = html('<a href="/HEAD">h</a><a href="/.git/notes">n</a><img src="/.env.png">')
+        pages = {SITE: page, SITE + "HEAD": page, SITE + ".git/notes": page, SITE + ".env.png": PNG}
+        run_cli(monkeypatch, pages, tmp_path)
+        index = (tmp_path / "index.html").read_text()
+        assert 'href="HEAD.html"' in index and 'href="_git/notes.html"' in index and 'src="_env.png"' in index
+        assert saved(tmp_path) == ["HEAD.html", "_env.png", "_git/notes.html", "index.html"]
