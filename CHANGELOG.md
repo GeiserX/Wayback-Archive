@@ -9,6 +9,7 @@ All notable changes to this project are listed here. The format follows
 ### Security
 
 - A link with `..` in it (`http://site/../../../save/http://other/`) no longer reaches another page of web.archive.org or another site's capture. The dots are resolved first, as a browser does.
+- A crafted link to a Google Fonts or Squarespace host can no longer place a file outside that host's folder, or replace an output folder that is a symbolic link.
 
 ## [1.6.0] - 2026-10-27
 

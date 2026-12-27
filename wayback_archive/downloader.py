@@ -6,6 +6,7 @@ import mimetypes
 import os
 import posixpath
 import re
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlparse, urlsplit
@@ -818,16 +819,18 @@ class WaybackDownloader:
 
         Raises:
             UnsafeOutputPathError: If the result would land outside
-                output_dir. _sanitize_output_relpath makes this unreachable
-                for normal input; it is the backstop that keeps any future
-                or platform-specific gap from becoming an arbitrary write.
+                output_dir, or on output_dir itself, which would replace a
+                symlinked one with a file. _sanitize_output_relpath makes this
+                unreachable for normal input; it is the backstop that keeps
+                any future or platform-specific gap from becoming an
+                arbitrary write.
         """
         output_dir = Path(self.config.output_dir)
         candidate = output_dir / self._sanitize_output_relpath(relative_path)
 
         root = os.path.realpath(output_dir)
         resolved = os.path.realpath(candidate)
-        if resolved != root and not resolved.startswith(root + os.sep):
+        if not resolved.startswith(root + os.sep):
             raise UnsafeOutputPathError(f"refusing to write outside output directory: {candidate}")
 
         return candidate
@@ -862,25 +865,14 @@ class WaybackDownloader:
         if _host_matches(url, self.GOOGLE_FONT_HOSTS):
             # For Google Fonts, preserve the full domain and path structure
             # e.g., fonts.googleapis.com/css-abc123.css or fonts.gstatic.com/s/montserrat/v29/file.woff2
-            domain_path = unquote(f"{parsed.netloc}{parsed.path}")
-            # Remove leading slashes
-            while domain_path.startswith("/"):
-                domain_path = domain_path[1:]
             # Default to no extension: these paths are stored verbatim, and
             # only a known stylesheet or script earns one.
-            return self._place_in_output(domain_path, kind, "")
+            return self._place_in_output(self._cdn_path(parsed), kind, "")
 
         # Special handling for Squarespace CDN - preserve domain structure
         # This prevents CDN root URLs from overwriting index.html
         if self._is_squarespace_cdn(url):
-            domain_path = unquote(f"{parsed.netloc}{parsed.path}")
-            # Remove leading slashes
-            while domain_path.startswith("/"):
-                domain_path = domain_path[1:]
-            # If no path, add index.html under the domain folder
-            if not parsed.path or parsed.path == "/":
-                domain_path = f"{parsed.netloc}/index.html"
-            return self._place_in_output(domain_path, kind, "")
+            return self._place_in_output(self._cdn_path(parsed), kind, "")
 
         path = unquote(parsed.path)
 
@@ -903,6 +895,20 @@ class WaybackDownloader:
         # A path with no extension is treated as a page unless the reference
         # said otherwise.
         return self._place_in_output(path, kind, self.DEFAULT_EXTENSION)
+
+    def _cdn_path(self, parsed) -> str:
+        """The path of a CDN file, always inside the folder named after its host.
+
+        The URL path is made safe on its own, before the host goes in front:
+        together, a "%2f..%2f.." in it climbed out of the host's folder. A
+        path with nothing left is index.html.
+        """
+        path = unquote(parsed.path)
+        # No length limit here: _resolve_output_path shortens the final name.
+        safe = self._sanitize_output_relpath(path, sys.maxsize)
+        if not safe:
+            return f"{parsed.netloc}/index.html"
+        return f"{parsed.netloc}/{safe}" + ("/" if path.endswith("/") else "")
 
     # Query keys that only defeat caches: a URL whose query holds nothing
     # else is the same file as the URL without it.

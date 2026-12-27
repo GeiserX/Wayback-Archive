@@ -77,3 +77,65 @@ class TestDotSegments:
         for url in archive.asked:
             assert CAPTURE.match(url) and CAPTURE.match(url).group(1).startswith(SITE), url
         assert saved(out) == ["index.html"]
+
+
+CDN_HOSTS = ("static1.squarespace.com", "images.squarespace-cdn.com", "fonts.gstatic.com", "fonts.googleapis.com")
+CLIMBING = ("..", "%2e%2e", "x%2F..%2F..%2F..", "..%5C..", "a%2f..%2f..%2fb", "%2f..%2f%2e%2e/", "...", "%00..")
+
+
+class TestCdnFilesStayInTheirFolder:
+    @pytest.mark.parametrize("host", CDN_HOSTS)
+    @pytest.mark.parametrize("path", CLIMBING)
+    def test_a_crafted_path_stays_under_its_host(self, tmp_path, host, path):
+        relative = _downloader(tmp_path)._get_local_path(f"https://{host}/{path}").relative_to(tmp_path)
+        assert relative.parts[0] == host and len(relative.parts) > 1
+        assert ".." not in relative.parts
+
+    @pytest.mark.parametrize(
+        "url, kind, stored",
+        [
+            ("https://static1.squarespace.com/", None, "static1.squarespace.com/index.html"),
+            ("https://static1.squarespace.com/a//b/c.png", None, "static1.squarespace.com/a/b/c.png"),
+            ("https://static1.squarespace.com/static/x", None, "static1.squarespace.com/static/x"),
+            ("https://static1.squarespace.com/static/x", "stylesheet", "static1.squarespace.com/static/x.css"),
+            ("https://static1.squarespace.com/static/", "stylesheet", "static1.squarespace.com/static/index.css"),
+            ("https://fonts.gstatic.com/s/a%20b/v1/c.woff2", None, "fonts.gstatic.com/s/a b/v1/c.woff2"),
+        ],
+    )
+    def test_ordinary_names_do_not_change(self, tmp_path, url, kind, stored):
+        assert _downloader(tmp_path)._get_local_path(url, kind) == tmp_path / stored
+
+    def test_a_long_name_does_not_change(self, tmp_path):
+        name = _downloader(tmp_path)._get_local_path("https://static1.squarespace.com/" + "a" * 300, "stylesheet").name
+        assert name == "a" * 187 + "~a1d10f36.css"
+
+    def test_the_output_folder_itself_is_never_a_target(self, tmp_path):
+        for path in ("", ".", "..", "a/.."):
+            with pytest.raises(downloader.UnsafeOutputPathError):
+                _downloader(tmp_path)._resolve_output_path(path)
+
+    @pytest.mark.parametrize(
+        "path", ("/../../../http://victim.example/x%2F..%2F..%2F..", "/%2e%2e", "/x%2F..%2F..%2F..")
+    )
+    def test_a_symlinked_output_folder_survives(self, monkeypatch, tmp_path, path):
+        disk, out = tmp_path / "disk", tmp_path / "out"
+        disk.mkdir()
+        try:
+            out.symlink_to(disk, target_is_directory=True)
+        except OSError:
+            pytest.skip("this account may not create symlinks")
+        link = "http://static1.squarespace.com" + path
+        chosen = html("chosen by the page")
+        pages = {
+            SITE: html(f'<img src="{link}"><img data-src="{link}"><img src="/z.png">'),
+            SITE + "z.png": PNG,
+            SITE + "x%2F..%2F..%2F..": chosen,
+            "http://static1.squarespace.com/": chosen,
+            link: chosen,
+        }
+        code, _ = run_cli(monkeypatch, pages, out)
+        assert code == 0
+        assert out.is_symlink()
+        assert {p.name for p in tmp_path.iterdir()} == {"disk", "out"}
+        # The page's other links are still followed.
+        assert (disk / "z.png").read_bytes() == PNG
