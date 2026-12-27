@@ -8,6 +8,8 @@ All notable changes to this project are listed here. The format follows
 
 ### Security
 
+- **Copies made with 1.6.0 or older are not cleaned, and running 1.6.1 over them does not clean them either.** A file called `HEAD` or a `.git` folder inside such a copy came from the archived site. Delete the copy, or that file, before you run git in it. Do not finish an interrupted 1.6.0 run: start again in a new folder.
+- The documentation told you to run `cd my_website && python3 -m http.server`. That runs a file such as `http.py` if the archived site had one. Run `python3 -m http.server -d my_website` from outside the copy. [Usage](https://geiserx.github.io/Wayback-Archive/usage/#treat-the-copy-as-untrusted) lists the other things not to run in a copy you do not trust.
 - A link with `..` in it (`http://site/../../../save/http://other/`) no longer reaches another page of web.archive.org or another site's capture. The dots are resolved first, as a browser does.
 - A crafted link to a Google Fonts or Squarespace host can no longer place a file outside that host's folder, or replace an output folder that is a symbolic link.
 - An archived page can no longer turn the copy into a git repository, whose settings can make `git status` run a command, or change the `.git` folder of a copy you keep in git. It can no longer plant the settings of another tool either (`.hg`, `.npmrc`, `.vscode`, `.htaccess`). A dot at the start of a file or folder name becomes `_`, except in `.well-known`, and a file whose whole name would be `HEAD` is stored as `HEAD_`. A site page called `/HEAD` or `/config` keeps its name. Links in pages and stylesheets follow the new names. An address that a script builds does not.
@@ -17,6 +19,10 @@ All notable changes to this project are listed here. The format follows
 - A redirect from the Wayback Machine to another host is no longer followed. The request used to go out first, and only its answer was refused. The body of a redirect is no longer read whole, so it cannot get around the 512 MiB limit. A redirect to a page of the archive that is not a capture, such as `/save/` or a notice, is not followed either. An empty redirect no longer asks for the same file 31 times.
 - A login in your `~/.netrc` is no longer sent with the requests, not even one under `default`. `HTTPS_PROXY` and `REQUESTS_CA_BUNDLE` work as before.
 - A URL or an error text from an archived page can no longer send control characters to your terminal, where they could clear the screen or fake a line of the summary. They are printed spelled out, such as `\x1b`.
+
+### Changed
+
+- The minimum versions of three dependencies are higher: `urllib3` 2.8.1, `requests` 2.33.0 and `Pillow` 12.3.0 (13.0.0 from Python 3.11 on). With `urllib3` 2.0.0 an answer of 658 bytes could take 940 MB of memory, past the limit on the size of a file.
 
 ### Fixed
 

@@ -74,12 +74,22 @@ wayback-archive
 
 ## Preview the result
 
-The copy lands in the `OUTPUT_DIR` folder, `./my_website` in the examples above (`./output` when `OUTPUT_DIR` is unset). It opens straight from disk: `open my_website/index.html` on macOS, `xdg-open my_website/index.html` on Linux, `start my_website\index.html` on Windows. A browser that blocks scripts on `file://` pages can use a local server instead:
+The copy lands in the `OUTPUT_DIR` folder, `./my_website` in the examples above (`./output` when `OUTPUT_DIR` is unset). It opens straight from disk: `open my_website/index.html` on macOS, `xdg-open my_website/index.html` on Linux, `start my_website\index.html` on Windows. A browser that blocks scripts on `file://` pages can use a local server instead. Start it from the folder that holds `my_website`, not from inside the copy:
 
 ```bash
-cd my_website && python3 -m http.server 8000
+python3 -m http.server 8000 -d my_website
 # Open http://localhost:8000
 ```
+
+### Treat the copy as untrusted
+
+The files in a copy are what the archived site served, and some of them can be programs. If you do not trust the site:
+
+- Do not start Python with `-m` from inside the copy. Python looks in the current folder first, so it would run a file such as `http.py` that came with the site. This is also true for `python -m wayback_archive`: run `wayback-archive` there instead.
+- Do not run build tools or package managers in the copy. They run what files such as `package.json` or `Makefile` tell them to.
+- To put a copy online, use a server that only sends files. Turn PHP, CGI and `.htaccess` off for that folder, or the server can run a file of the archived site.
+
+The tool renames files that start with a dot, and files called `HEAD`, for the same reason. See [How it works](how-it-works.md). Copies made with 1.6.0 or older still have them.
 
 ## Interrupting and resuming
 

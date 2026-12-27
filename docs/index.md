@@ -121,7 +121,7 @@ flowchart LR
 
 ## Privacy
 
-- The tool contacts `web.archive.org`, and only when a file is missing there, `fonts.googleapis.com` and `fonts.gstatic.com` for a Google Font, `code.jquery.com` for jQuery, or the Squarespace CDN for a file hosted there. It sends nothing anywhere else and has no telemetry.
+- The tool contacts `web.archive.org` (or another `archive.org` host, when the Wayback Machine redirects to one), and only when a file is missing there, `fonts.googleapis.com` and `fonts.gstatic.com` for a Google Font, `code.jquery.com` for jQuery, or the Squarespace CDN for a file hosted there. It sends nothing anywhere else and has no telemetry.
 - Analytics and tracker scripts and ads are removed while the pages are rewritten (`REMOVE_TRACKERS` and `REMOVE_ADS`, both on by default). External iframes, such as an embedded video, stay in the copy and load from the network unless `REMOVE_EXTERNAL_IFRAMES=true`. `REMOVE_CLICKABLE_CONTACTS=true` (the default) also points `tel:` and `mailto:` links at `#`.
 - The output is plain files on your disk. Nothing is uploaded.
 
