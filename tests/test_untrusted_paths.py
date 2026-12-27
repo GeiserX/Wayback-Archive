@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 import requests
@@ -249,3 +250,21 @@ class TestNamesTheArchiveMayNotWrite:
         index = (tmp_path / "index.html").read_text()
         assert 'href="HEAD.html"' in index and 'href="_git/notes.html"' in index and 'src="_env.png"' in index
         assert saved(tmp_path) == ["HEAD.html", "_env.png", "_git/notes.html", "index.html"]
+
+
+def test_a_link_a_thousand_folders_deep_costs_that_file_only(monkeypatch, tmp_path):
+    """mkdir(parents=True) calls itself once per missing folder. macOS stops at
+    its path limit first, so the error of Linux is raised here on any system."""
+    real = Path.mkdir
+
+    def mkdir(self, *args, **kwargs):
+        if len(self.parts) > 1000:
+            raise RecursionError("maximum recursion depth exceeded")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    deep = SITE + "a/" * 1500 + "x.png"
+    pages = {SITE: html(f'<img src="{deep}"><img src="/z.png">'), deep: PNG, SITE + "z.png": PNG}
+    code, _ = run_cli(monkeypatch, pages, tmp_path)
+    assert code == 0
+    assert saved(tmp_path) == ["index.html", "z.png"]

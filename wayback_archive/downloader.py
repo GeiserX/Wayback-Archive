@@ -3662,9 +3662,10 @@ class WaybackDownloader:
 
                 try:
                     local_path.parent.mkdir(parents=True, exist_ok=True)
-                except OSError as e:
-                    # A name too long for the filesystem, or one already taken by
-                    # a file, costs this file only, not the rest of the run.
+                except (OSError, RecursionError) as e:
+                    # A name too long for the filesystem, one already taken by a
+                    # file, or more missing folders than mkdir can nest calls,
+                    # costs this file only, not the rest of the run.
                     files_downloaded -= 1
                     failed_urls.append(url)
                     print(f"         ⛔ Cannot store {url}: {e}", flush=True)
