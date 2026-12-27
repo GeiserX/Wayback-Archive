@@ -447,7 +447,7 @@ class WaybackDownloader(PageRewriter, Summary):
         return posixpath.join(posixpath.dirname(path.group()), name) + link[path.end() :]
 
     def _before_linking(
-        self, data: bytes, digest: str, places: array[int], links: list[bytes], written: list[bytes]
+        self, data: bytes, digest: str, places: "array[int]", links: list[bytes], written: list[bytes]
     ) -> bytes | None:
         """A file as the progress knows it, from what a run made of it that was killed before it
         saved its progress: some addresses are links by now. None when anything else differs."""
