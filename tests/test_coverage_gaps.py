@@ -20,10 +20,6 @@ def _make_dl(wayback_url=None, **env_overrides):
     return WaybackDownloader(config)
 
 
-def _cleanup():
-    os.environ.pop("WAYBACK_URL", None)
-
-
 # ===================================================================
 # download_file - deeper 404 fallback paths
 # ===================================================================
@@ -32,9 +28,6 @@ def _cleanup():
 class TestDownloadFileFallbacks:
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_404_html_tries_if_variant_timestamps(self):
         """For HTML pages, 404 fallback should try if_ variant for each timestamp."""
@@ -299,9 +292,6 @@ class TestFloatingButtonsDeep:
     def setup_method(self):
         self.dl = _make_dl()
 
-    def teardown_method(self):
-        _cleanup()
-
     def test_floating_button_mailto_direct_absolute(self):
         """Mailto: in absolute wayback URL within floating button."""
         html = """
@@ -381,9 +371,6 @@ class TestCssStylesheetLinks:
     def setup_method(self):
         self.dl = _make_dl()
 
-    def teardown_method(self):
-        _cleanup()
-
     def test_squarespace_cdn_stylesheet(self):
         """Squarespace CDN stylesheet should be queued for download."""
         html = '<html><head><link rel="stylesheet" href="https://static1.squarespace.com/static/css/style.css"></head><body>Test</body></html>'
@@ -417,9 +404,6 @@ class TestScriptTagProcessing:
     def setup_method(self):
         self.dl = _make_dl()
 
-    def teardown_method(self):
-        _cleanup()
-
     def test_internal_script_not_relative(self):
         """Internal scripts when make_internal_links_relative=False."""
         self.dl.config.make_internal_links_relative = False
@@ -437,9 +421,6 @@ class TestImageProcessing:
     def setup_method(self):
         self.dl = _make_dl()
 
-    def teardown_method(self):
-        _cleanup()
-
     def test_image_not_relative(self):
         """Images when make_internal_links_relative=False."""
         self.dl.config.make_internal_links_relative = False
@@ -456,9 +437,6 @@ class TestImageProcessing:
 class TestNonStylesheetLinks:
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_favicon_not_relative(self):
         """Favicon when make_internal_links_relative=False."""
@@ -483,9 +461,6 @@ class TestSvgUseElements:
     def setup_method(self):
         self.dl = _make_dl()
 
-    def teardown_method(self):
-        _cleanup()
-
     def test_svg_use_wayback_with_fragment_and_query(self):
         """SVG use with wayback path containing fragment and query params."""
         html = '<html><body><svg><use xlink:href="/web/20250417203037im_/http://example.com/icons.svg#email?v=1" href="/web/20250417203037im_/http://example.com/icons.svg#email?v=1"></use></svg></body></html>'
@@ -507,9 +482,6 @@ class TestSvgUseElements:
 class TestRemainingAttributeRewrite:
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_web_archive_in_arbitrary_attr(self):
         """web.archive.org in arbitrary attributes should be cleaned."""
@@ -561,9 +533,6 @@ class TestInlineStyleRewriting:
     def setup_method(self):
         self.dl = _make_dl()
 
-    def teardown_method(self):
-        _cleanup()
-
     def test_absolute_wayback_url_in_inline_style(self):
         html = '<html><body><div style="background: url(https://web.archive.org/web/20250417203037im_/http://example.com/bg.jpg)">X</div></body></html>'
         processed, _ = self.dl._process_html(html, "http://example.com/index.html")
@@ -594,9 +563,6 @@ class TestInlineStyleRewriting:
 class TestPictureSrcsetDeep:
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_srcset_squarespace_with_query_and_relative(self):
         """Squarespace CDN URLs in srcset with query and relative mode."""
@@ -671,9 +637,6 @@ class TestPictureSrcsetDeep:
 
 
 class TestDownloadLoopDeep:
-    def teardown_method(self):
-        _cleanup()
-
     def test_download_file_size_mb(self, tmp_path, capsys):
         """Large files should show size in MB."""
         dl = _make_dl()
@@ -830,9 +793,6 @@ class TestRewriteCssUrlsDeep:
         self.dl = _make_dl()
         self.dl._current_page_url = "http://example.com/css/style.css"
 
-    def teardown_method(self):
-        _cleanup()
-
     def test_squarespace_cdn_url(self):
         """Squarespace CDN URLs in CSS should be rewritten to relative paths."""
         self.dl.config.make_internal_links_relative = True
@@ -878,9 +838,6 @@ class TestCheckCorruptedFontsAbsPath:
     def setup_method(self):
         self.dl = _make_dl()
 
-    def teardown_method(self):
-        _cleanup()
-
     def test_font_relative_to_css(self):
         """Font with path relative to CSS file should be resolved correctly."""
         mock_response = Mock()
@@ -899,9 +856,6 @@ class TestCheckCorruptedFontsAbsPath:
 
 
 class TestMainModuleCoverage:
-    def teardown_method(self):
-        os.environ.pop("WAYBACK_URL", None)
-
     def test_main_runs_as_script(self):
         with patch("wayback_archive.cli.main") as main:
             runpy.run_module("wayback_archive", run_name="__main__")
@@ -914,9 +868,6 @@ class TestMainModuleCoverage:
 
 
 class TestDownloadProcessingErrors:
-    def teardown_method(self):
-        _cleanup()
-
     def test_html_decode_unicode_error(self, tmp_path):
         """HTML with bytes that fail strict UTF-8 should use ignore/latin-1 fallback."""
         dl = _make_dl()
@@ -1020,9 +971,6 @@ class TestDownloadProcessingErrors:
 
 
 class TestConfigValidateEdge:
-    def teardown_method(self):
-        os.environ.pop("WAYBACK_URL", None)
-
     def test_validate_returns_tuple(self):
         os.environ["WAYBACK_URL"] = "https://web.archive.org/web/20250417203037/http://example.com/"
         config = Config()
@@ -1039,13 +987,10 @@ class TestConfigValidateEdge:
 
 
 class TestExtractOriginalUrlException:
-    """Cover lines 249-251: exception handler in _extract_original_url_from_path."""
+    """Exception handler in _extract_original_url_from_path."""
 
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_extract_original_url_exception_returns_none(self):
         """If regex processing raises, should return None."""
@@ -1063,13 +1008,10 @@ class TestExtractOriginalUrlException:
 
 
 class TestNormalizeUrlRelativeWebPath:
-    """Cover lines 266-271: relative /web/ path handling in _normalize_url."""
+    """Relative /web/ path handling in _normalize_url."""
 
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_relative_web_path_extracts_original(self):
         """Relative /web/ path should be extracted to original URL."""
@@ -1086,14 +1028,10 @@ class TestNormalizeUrlRelativeWebPath:
 
 
 class TestImageOptimization:
-    """Cover lines 1043-1052: RGBA/mode conversion in _optimize_image."""
+    """RGBA/mode conversion in _optimize_image."""
 
     def setup_method(self):
         self.dl = _make_dl(OPTIMIZE_IMAGES="true")
-
-    def teardown_method(self):
-        _cleanup()
-        os.environ.pop("OPTIMIZE_IMAGES", None)
 
     def test_optimize_png_asked_as_jpeg_is_left_alone(self):
         """A PNG is never re-encoded as JPEG: that drops its transparency."""
@@ -1151,13 +1089,10 @@ class TestImageOptimization:
 
 
 class TestJsUrlExtraction:
-    """Cover lines 1016-1024: JS URL extraction filtering."""
+    """JS URL extraction filtering."""
 
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_js_url_with_code_keyword_skipped(self):
         """URLs containing code keywords should be skipped."""
@@ -1186,10 +1121,7 @@ class TestJsUrlExtraction:
 
 
 class TestDownloadLoopJqueryCdnFallback:
-    """Cover lines 1917-1931: jQuery CDN fallback."""
-
-    def teardown_method(self):
-        _cleanup()
+    """JQuery CDN fallback."""
 
     def test_jquery_cdn_fallback(self, tmp_path):
         """Failed jquery.min.js should try CDN fallback URLs."""
@@ -1234,10 +1166,7 @@ class TestDownloadLoopJqueryCdnFallback:
 
 
 class TestDownloadLoopSkipVisited:
-    """Cover lines 1901-1902: visited URL skip counting."""
-
-    def teardown_method(self):
-        _cleanup()
+    """Visited URL skip counting."""
 
     def test_visited_url_skipped(self, tmp_path):
         """Already visited URLs should be skipped."""
@@ -1262,10 +1191,7 @@ class TestDownloadLoopSkipVisited:
 
 
 class TestDownloadLoopFragmentSkip:
-    """Cover line 1891: fragment-only URLs should be skipped."""
-
-    def teardown_method(self):
-        _cleanup()
+    """Fragment-only URLs should be skipped."""
 
     def test_fragment_url_skipped(self, tmp_path):
         """Fragment-only URLs (#section) should be skipped."""
@@ -1279,10 +1205,7 @@ class TestDownloadLoopFragmentSkip:
 
 
 class TestDownloadLoopContentTypeFromPath:
-    """Cover lines 1960-1976: content type detection from URL extensions."""
-
-    def teardown_method(self):
-        _cleanup()
+    """Content type detection from URL extensions."""
 
     def test_json_extension(self, tmp_path):
         dl = _make_dl()
@@ -1368,13 +1291,10 @@ class TestDownloadLoopContentTypeFromPath:
 
 
 class TestProcessHtmlFrames:
-    """Cover lines 1186-1201: frame/iframe processing."""
+    """Frame/iframe processing."""
 
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_internal_frame_relative(self):
         """Internal frame src should be rewritten to relative path."""
@@ -1404,13 +1324,10 @@ class TestProcessHtmlFrames:
 
 
 class TestProcessHtmlBackgroundAttr:
-    """Cover lines 1432-1448: HTML background attribute processing."""
+    """HTML background attribute processing."""
 
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_body_background_rewritten(self):
         """Body background attribute should be rewritten."""
@@ -1433,13 +1350,10 @@ class TestProcessHtmlBackgroundAttr:
 
 
 class TestProcessHtmlContactLinksInIconGroup:
-    """Cover lines 1300-1314, 1341: contact link in icon group with string classes."""
+    """Contact link in icon group with string classes."""
 
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_contact_in_icon_group_string_class(self):
         """Contact link inside icon group with string class attribute should be preserved."""
@@ -1460,14 +1374,11 @@ class TestProcessHtmlContactLinksInIconGroup:
 
 
 class TestCssRewriteSquarespaceCdnNotRelative:
-    """Cover lines 974-981: Squarespace CDN rewrite in CSS non-relative mode."""
+    """Squarespace CDN rewrite in CSS non-relative mode."""
 
     def setup_method(self):
         self.dl = _make_dl()
         self.dl._current_page_url = "http://example.com/style.css"
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_squarespace_cdn_css_not_relative(self):
         """Squarespace CDN URLs in CSS with make_internal_links_relative=False."""
@@ -1479,13 +1390,10 @@ class TestCssRewriteSquarespaceCdnNotRelative:
 
 
 class TestGoogleFontsStylesheetDownload:
-    """Cover lines 1583-1600: Google Fonts CSS link download and path rewrite."""
+    """Google Fonts CSS link download and path rewrite."""
 
     def setup_method(self):
         self.dl = _make_dl()
-
-    def teardown_method(self):
-        _cleanup()
 
     def test_google_fonts_stylesheet_not_relative(self):
         """Google Fonts stylesheet when make_internal_links_relative=False."""

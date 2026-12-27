@@ -41,10 +41,6 @@ class TestDirectoryPagesGetTheirOwnIndex:
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-
     @pytest.mark.parametrize(
         "url,expected",
         [
@@ -83,10 +79,6 @@ class TestDirectoryPagesGetTheirOwnIndex:
 class TestWholeSiteSurvivesArchiving:
     """End-to-end: a site of directory pages must not collapse to one file."""
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-
     def test_every_page_is_kept(self, tmp_path):
         """Each page keeps its own file instead of overwriting the root."""
         pages = {
@@ -122,10 +114,6 @@ class TestInlineStyleUrlsArePointedAtLocalFiles:
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
         self.downloader._current_page_url = "http://example.com/"
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
 
     def test_plain_url_in_inline_style_is_rewritten(self):
         """A plain http:// url() was previously left untouched."""
@@ -173,10 +161,6 @@ class TestLinksArePercentEncoded:
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
         self.downloader._current_page_url = "http://example.com/"
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
 
     @pytest.mark.parametrize(
         "url,filename,link",
@@ -232,10 +216,6 @@ class TestLinksArePercentEncoded:
 class TestStylesheetLinksAreRelativeToTheStylesheet:
     """A stylesheet's url() resolves against the stylesheet, not the last page."""
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-
     def test_css_url_points_at_the_real_asset(self, tmp_path):
         """The link must resolve from the .css file's own directory."""
         pages = {
@@ -271,10 +251,6 @@ class TestCdnAndFontLinksNameRealFiles:
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
         self.downloader._current_page_url = "http://example.com/"
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
 
     @pytest.mark.parametrize(
         "url",
@@ -345,10 +321,6 @@ class TestEveryLinkNamesItsFile:
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-
     def test_every_link_resolves(self):
         """Resolve each link from its page's directory and land on the file.
 
@@ -396,10 +368,6 @@ class TestExtensionlessAssetsGetTheRightExtension:
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-
     @pytest.mark.parametrize(
         "kind,expected",
         [
@@ -436,10 +404,6 @@ class TestExtensionlessAssetsGetTheRightExtension:
 
 class TestExtensionlessAssetsEndToEnd:
     """The archived page must reference files that exist, with usable types."""
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
 
     def test_stylesheet_and_script_land_on_their_own_extensions(self, tmp_path):
         """A whole archive of extensionless assets resolves and is typed."""
@@ -494,10 +458,6 @@ class TestExtensionlessAssetsEndToEnd:
 class TestStylesheetImportsAreFollowed:
     """An extensionless stylesheet must still be treated as CSS."""
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-
     def test_import_is_downloaded_and_rewritten(self, tmp_path):
         """@import inside an extensionless stylesheet resolves locally."""
         pages = {
@@ -530,11 +490,6 @@ class TestReferenceKindSurvivesConfigAndCdnPaths:
     rewrite is skipped when MAKE_INTERNAL_LINKS_RELATIVE is off, and the CDN
     branches build their path before the naming rule is applied.
     """
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-        os.environ.pop("MAKE_INTERNAL_LINKS_RELATIVE", None)
 
     def _archive(self, tmp_path, href, relative="true"):
         """Archive a page carrying one extensionless stylesheet."""
@@ -616,11 +571,6 @@ class TestLinkModeDoesNotChangeWhatAFileIs:
         "http://example.com/js/bundle": b"var x=1;",
     }
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-        os.environ.pop("MAKE_INTERNAL_LINKS_RELATIVE", None)
-
     def _archive(self, tmp_path, relative):
         """Archive the fixture with links relative or absolute."""
         os.environ["MAKE_INTERNAL_LINKS_RELATIVE"] = relative
@@ -662,10 +612,6 @@ class TestLinkModeDoesNotChangeWhatAFileIs:
 
 class TestBareImportIsLocalised:
     """@import may name its stylesheet directly, with no url() wrapper."""
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
 
     def test_both_import_forms_are_rewritten(self, tmp_path):
         """The quoted form was downloaded and then left pointing at the site."""
@@ -731,10 +677,6 @@ class TestReplayPrefixFollowsTheReference:
     def setup_method(self):
         """Set up test fixtures."""
         self.downloader = _make_downloader("/tmp/wayback-archive-fidelity")
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
 
     def test_extension_still_decides_when_the_url_has_one(self):
         """The existing guesses are untouched."""
@@ -806,10 +748,6 @@ class TestWholeArchiveIsSelfContained:
         "http://example.com/assets/site.css": b"body{background:url(http://example.com/i/tile.png)}",
         "http://example.com/js/bundle": b"var x=1;",
     }
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
 
     def test_nothing_points_outside_the_archive(self, tmp_path):
         """Every reference in every written file must resolve locally."""

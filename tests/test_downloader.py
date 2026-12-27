@@ -18,10 +18,6 @@ class TestWaybackDownloader:
         self.config = Config()
         self.downloader = WaybackDownloader(self.config)
 
-    def teardown_method(self):
-        """Clean up after tests."""
-        os.environ.pop("WAYBACK_URL", None)
-
     def test_parse_wayback_url(self):
         """Test Wayback URL parsing."""
         assert self.downloader.config.base_url == "http://example.com/"

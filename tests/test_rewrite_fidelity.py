@@ -9,7 +9,6 @@ import os
 import re
 from io import BytesIO
 
-import pytest
 from bs4 import BeautifulSoup
 
 from wayback_archive.config import Config
@@ -26,13 +25,6 @@ def _make_dl(**env):
     config = Config()
     config.output_dir = "/tmp/wayback-rewrite-fidelity"
     return WaybackDownloader(config)
-
-
-@pytest.fixture(autouse=True)
-def _clean_env():
-    yield
-    for key in ("WAYBACK_URL", "MAKE_INTERNAL_LINKS_RELATIVE", "OPTIMIZE_IMAGES", "MINIFY_CSS", "OPTIMIZE_HTML"):
-        os.environ.pop(key, None)
 
 
 def _process(dl, html, page="https://site.com/"):

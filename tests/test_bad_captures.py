@@ -29,13 +29,6 @@ def _make_downloader(wayback_url=None, output_dir=None):
     return WaybackDownloader(config)
 
 
-@pytest.fixture(autouse=True)
-def _clean_env():
-    yield
-    for key in ("WAYBACK_URL", "MAX_FILES", "MAKE_WWW", "MAKE_NON_WWW", "OUTPUT_DIR"):
-        os.environ.pop(key, None)
-
-
 class _Response:
     def __init__(self, status, body=b"", headers=None, url=""):
         self.status_code = status
