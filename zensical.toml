@@ -31,6 +31,7 @@ nav = [
       { "How it works" = "how-it-works.md" },
       { Troubleshooting = "troubleshooting.md" },
       { "Error 429" = "wayback-machine-429.md" },
+      { Alternatives = "wayback-machine-downloader-alternatives.md" },
     ] },
   { Development = [
       { Development = "development.md" },
