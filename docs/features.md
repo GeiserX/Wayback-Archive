@@ -56,3 +56,5 @@ description: "Compare Wayback Machine link rewriting, toolbar cleanup, replaceme
 | `data-*` attribute processing | Yes | No | No |
 
 General-purpose tools like `wget --mirror` or `httrack` can download live websites, but they do not understand Wayback Machine URL structures, cannot clean up archive artifacts, and do not look for another capture of a missing file.
+
+For a comparison with other Wayback Machine downloaders, see [Alternatives to wayback_machine_downloader](wayback-machine-downloader-alternatives.md).
