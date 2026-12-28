@@ -84,4 +84,4 @@ It does not find pages that no saved page links to, and it does not save every v
 | `Connection refused`, or `429` | You asked for too much in a short time. [Error 429](wayback-machine-429.md) says how long to wait |
 | Only `index.html` is saved | Look at the list with `--list`. If it has only one file, try the address with and without `www.`, or another date range |
 
-All these tools get their files from the same archive. None of them can save what it never captured.
+All these tools get their files from the same archive, so they cannot save a page that it never captured. Wayback-Archive has one exception: it gets a missing file of Google Fonts, `code.jquery.com` or the Squarespace CDN from that host, as it is today. [Where requests go](how-it-works.md#where-requests-go) has the details, and `--no-external-assets` turns it off.
