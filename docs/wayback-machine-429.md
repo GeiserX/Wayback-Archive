@@ -68,12 +68,13 @@ With wget, `--wait=1 --random-wait` puts a pause of about a second between files
 - After a 429 it waits as long as the archive asks for, up to 120 seconds. If the archive names no time, it waits 60 seconds.
 - If 5 files in a row are refused, it stops. What it saved stays.
 
-If you still get a 429, wait some minutes. Then repeat the same command with a longer pause. It goes on where it stopped:
+If you still get a 429, wait some minutes. Then repeat the same command with a longer pause and `--no-fresh`. It goes on where it stopped:
 
 ```bash
-wayback-archive example.com -o my_website --request-delay 2
+wayback-archive example.com -o my_website --request-delay 2 --no-fresh
 ```
 
-If your first command had `--fresh`, put `--no-fresh` in its place, or the copy starts again from zero.
+If your first command had `--fresh`, take it out. Without `--no-fresh`, a `FRESH=true` in the environment or in
+`.env` starts the copy again from zero.
 
 [Waits and retries](how-it-works.md#waits-and-retries) has all the times, and [Troubleshooting](troubleshooting.md#nothing-was-saved) explains the other errors.
