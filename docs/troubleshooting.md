@@ -28,10 +28,10 @@ The end of the error says what to do.
 | `has no usable copy of it` | The archive never captured this address, or has only error pages and redirects | Check the spelling, or start from another page of the site |
 | `the archived page is itself an error page` | The archive saved a "not found" page or a refusal | Try another date or page. If the error also says `no good capture of it from any date`, only another page helps |
 | `its captures redirect in a circle` | Each capture sends the reader back to itself or to one before it | Try another date or page |
-| `asks for fewer requests (HTTP 429)` | The archive limits how much you can ask for | Wait some minutes and run the same command again. A higher `--request-delay` helps |
+| `asks for fewer requests (HTTP 429)` | The archive limits how much you can ask for | Wait some minutes and run the same command again. A higher `--request-delay` helps. [Error 429](wayback-machine-429.md) has the limits |
 | `is unavailable` or `did not answer in time` | The archive is down or slow | Run the same command again later |
 | `was cut off` | The answer of the archive stopped in the middle | Run the same command again |
-| `could not be reached` | No request got out | Check your own network connection |
+| `could not be reached` | No request got out | Check your own network connection. After many requests, it can also be [a block by the archive](wayback-machine-429.md#is-it-a-block-or-is-the-archive-down) |
 | `The copy has no start page` | `index.html` was deleted, and the archive did not give it again. The other files are still there | Run the same command again later, or make a new copy in another folder |
 | `gives no access to this site` | The site is excluded from the Wayback Machine | Trying again does not help |
 

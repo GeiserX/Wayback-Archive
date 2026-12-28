@@ -30,6 +30,7 @@ nav = [
       { Configuration = "configuration.md" },
       { "How it works" = "how-it-works.md" },
       { Troubleshooting = "troubleshooting.md" },
+      { "Error 429" = "wayback-machine-429.md" },
     ] },
   { Development = [
       { Development = "development.md" },
